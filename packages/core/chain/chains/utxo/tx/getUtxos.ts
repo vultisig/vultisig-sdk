@@ -2,6 +2,7 @@ import { Chain, UtxoChain } from '../../../Chain'
 import { ChainAccount } from '../../../ChainAccount'
 import { getDashUtxos } from '../client/getDashUtxos'
 import { getUtxoAddressInfo } from '../client/getUtxoAddressInfo'
+import { keepZcashUnspent } from '../client/getZcashUnspentOutpoints'
 import { minUtxo } from '../minUtxo'
 import type { ChainPlainUtxo } from './ChainPlainUtxo'
 
@@ -16,7 +17,7 @@ export const getUtxos = async (account: ChainAccount<UtxoChain>): Promise<ChainP
 
   const { utxo } = data[account.address]
 
-  return utxo
+  const utxos = utxo
     .filter(
       ({ block_id, is_spendable, value }) => value > minUtxo[account.chain] && is_spendable !== false && block_id > 0
     )
@@ -25,4 +26,6 @@ export const getUtxos = async (account: ChainAccount<UtxoChain>): Promise<ChainP
       amount: BigInt(value),
       index,
     }))
+
+  return account.chain === Chain.Zcash ? keepZcashUnspent(utxos) : utxos
 }

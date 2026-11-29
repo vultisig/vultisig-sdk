@@ -21,6 +21,8 @@
  * Consumers handle retries, rate-limiting, and error classification.
  */
 
+import { keepZcashUnspent } from '@vultisig/core-chain/chains/utxo/client/getZcashUnspentOutpoints'
+
 import { getUtxoChainSpec, type UtxoChainName } from './tx'
 
 export type UtxoApiKind = 'electrs' | 'blockchair'
@@ -118,13 +120,15 @@ export async function getUtxos(opts: GetUtxosOptions): Promise<PlainUtxo[]> {
     }
   }
 
-  return blockchairUtxos
+  const utxos = blockchairUtxos
     .filter(({ block_id, is_spendable, value }) => block_id > 0 && is_spendable !== false && BigInt(value) > dustLimit)
     .map(u => ({
       hash: u.transaction_hash,
       index: u.index,
       value: BigInt(u.value),
     }))
+
+  return opts.chain === 'Zcash' ? keepZcashUnspent(utxos) : utxos
 }
 
 export type GetUtxoBalanceOptions = UtxoApiOptions & {
@@ -146,6 +150,12 @@ export async function getUtxoBalance(opts: GetUtxoBalanceOptions): Promise<bigin
     const info = await fetchJson<ElectrsAddr>(`${opts.apiUrl}/address/${opts.address}`)
     const confirmed = info.chain_stats.funded_txo_sum - info.chain_stats.spent_txo_sum
     return BigInt(confirmed)
+  }
+
+  // Blockchair's Zcash aggregate counts outputs it lists unspent that the node reports spent.
+  if (opts.chain === 'Zcash') {
+    const utxos = await getUtxos(opts)
+    return utxos.reduce((sum, { value }) => sum + value, 0n)
   }
 
   // `apiUrl` already includes the chain slug — see contract above.
