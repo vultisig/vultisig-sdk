@@ -462,6 +462,7 @@ The SDK supports address derivation and operations for 38 blockchain networks:
 | CronosChain | `CronosChain` | Cronos             |
 | Hyperliquid | `Hyperliquid` | Hyperliquid L1     |
 | Sei         | `Sei`         | Sei EVM            |
+| Robinhood   | `Robinhood`   | Robinhood Chain L2 |
 
 **UTXO Chains**
 
@@ -483,7 +484,6 @@ The SDK supports address derivation and operations for 38 blockchain networks:
 | Cosmos       | `Cosmos`       | Cosmos Hub          |
 | Osmosis      | `Osmosis`      | Osmosis DEX         |
 | Dydx         | `Dydx`         | dYdX chain          |
-| Kujira       | `Kujira`       | Kujira chain        |
 | Terra        | `Terra`        | Terra 2.0           |
 | TerraClassic | `TerraClassic` | Terra Classic       |
 | Noble        | `Noble`        | Noble (USDC native) |
@@ -502,6 +502,7 @@ The SDK supports address derivation and operations for 38 blockchain networks:
 | Tron      | `Tron`      | TRON mainnet     |
 | Cardano   | `Cardano`   | Cardano mainnet  |
 | NEAR      | `Near`      | NEAR mainnet     |
+| QBTC      | `QBTC`      | QBTC testnet     |
 
 NEAR supports native NEAR transfers only; NEP-141 tokens are not supported.
 
