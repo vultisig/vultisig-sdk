@@ -506,6 +506,8 @@ The SDK supports address derivation and operations for 38 blockchain networks:
 
 NEAR supports native NEAR transfers only; NEP-141 tokens are not supported.
 
+QBTC addresses come from the vault's ML-DSA public key, so vaults without one, and seedphrase imports, cannot derive a QBTC address.
+
 Use `Chain` values in SDK calls: `Chain.Bitcoin`, `Chain.Ethereum`, etc.
 
 ## Vault Types
