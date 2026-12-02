@@ -1,5 +1,30 @@
 # @vultisig/core-mpc
 
+## 6.0.0
+
+### Major Changes
+
+- [#2670](https://github.com/vultisig/vultisig-sdk/pull/2670) [`c9c46c4`](https://github.com/vultisig/vultisig-sdk/commit/c9c46c4b49f47acfe19db328c0ea46c71653b109) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Remove Blast chain support. Blast L2 has shut down: blast.io is now a fund-recovery page, L2BEAT archived the chain on 2026-11-10, `https://api.vultisig.com/blast/` returns 404 and `rpc.blast.io` no longer resolves, so balances, sends and swaps on Blast cannot work.
+
+  `Chain.Blast` / `EvmChain.Blast` are removed from the chain union, along with the Blast entries in the chain registry, EVM RPC and viem chain tables, fee, gas-limit and priority-fee tables, the OP-stack chain list, the Blast token list, Blockaid, price and Banxa mappings, LI.FI router pin, SwapKit tracker id, native-swap memo table, keysign chain-specific mapping, address derivation, Uniswap and Across tables, and token search.
+
+  Saved vaults that still list Blast now load without it. `SecureVault.fromStorage` and `FastVault.fromStorage` copied persisted chain names into the vault unchecked, so a chain the SDK no longer supports (Blast, and Kujira before it) came back and failed on first use. Both now drop chains outside the `Chain` union, the same way the other restore paths already did.
+
+  Consumers holding a persisted `Chain.Blast` value must drop it — the symbol no longer type-checks.
+
+### Patch Changes
+
+- [#2646](https://github.com/vultisig/vultisig-sdk/pull/2646) [`f50c66b`](https://github.com/vultisig/vultisig-sdk/commit/f50c66baaa63eddc19cd4b60c63b1bc49a6cfd0a) Thanks [@realpaaao](https://github.com/realpaaao)! - ECDSA DER signatures are now always canonical. When `r` or `s` started with a zero byte, the encoder kept that byte, and UTXO chains (BTC, LTC, DOGE, BCH, DASH, ZEC) rejected the transaction with `Non-canonical DER signature`. This hit about 1 in 100 signatures, so sends with many inputs failed most often. The encoder now drops leading zero bytes, as DER requires. `vault.sign()` results with a short `r` or `s` are padded back to 32 bytes before broadcast.
+
+- [#2630](https://github.com/vultisig/vultisig-sdk/pull/2630) [`55c5313`](https://github.com/vultisig/vultisig-sdk/commit/55c5313d7918dbc1ea6c8e90521070f62484c53f) Thanks [@realpaaao](https://github.com/realpaaao)! - Signing no longer stalls when one relay poll returns several peer messages at once. Before, `keysign` stopped sending as soon as the local side finished, so its last message could be left unsent. The peer never finished, and the next message of the transaction timed out after 3 minutes. This most often broke fast-vault UTXO transactions with many inputs, and it could also hit EdDSA and multi-device signing. Every outbound message is now sent right after the input that produced it. A failed relay send now fails `keysign` instead of stalling until the timeout.
+
+- [#2552](https://github.com/vultisig/vultisig-sdk/pull/2552) [`99859a6`](https://github.com/vultisig/vultisig-sdk/commit/99859a60316ddf9dfa9cf8706be6e3f6d6e2d5d4) Thanks [@aminsato](https://github.com/aminsato)! - `buildSendKeysignPayload` now runs `refineKeysignAmount` and `refineKeysignUtxo` on the `hexPublicKeyOverride` path (`publicKey: null`, e.g. QBTC / MLDSA-only signing), which previously skipped both silently. A QBTC send there is now re-capped to `min(toAmount, balance - fee)` and refused with `not-enough-funds` when the balance cannot cover the fee, matching how native sends on account-based chains such as ETH and SOL are already refined (UTXO and TON keep their own handling). Neither refinement reads the WalletCore key, so `publicKey` is now optional on `refineKeysignAmount`, `refineKeysignUtxo`, `getFeeAmount` and the UTXO signing-input resolver; existing callers that pass it are unaffected.
+
+- [#2632](https://github.com/vultisig/vultisig-sdk/pull/2632) [`6a8cc43`](https://github.com/vultisig/vultisig-sdk/commit/6a8cc433a47e045fcab10d683022bd3432b2e6f4) Thanks [@realpaaao](https://github.com/realpaaao)! - Leave a native XRP send's `transaction_type` unset instead of declaring it `RIPPLE_PAYMENT`. iOS and Android co-signers that predate `RIPPLE_PAYMENT` refused every XRP send started from the SDK or Windows ("XRP payload carries an unsupported transaction type (11)"). Native XRP signs the same bytes either way; issued-currency Payments still declare `RIPPLE_PAYMENT`.
+
+- Updated dependencies [[`21b0462`](https://github.com/vultisig/vultisig-sdk/commit/21b04628f7bd5cfa6873888d76eec33d64a43068), [`dd91766`](https://github.com/vultisig/vultisig-sdk/commit/dd91766c67920690230e689c96e4894110e53f34), [`c9c46c4`](https://github.com/vultisig/vultisig-sdk/commit/c9c46c4b49f47acfe19db328c0ea46c71653b109), [`1e0920b`](https://github.com/vultisig/vultisig-sdk/commit/1e0920b265a2b5b85d37ac8d03ef710aa09caf56), [`fec6a7e`](https://github.com/vultisig/vultisig-sdk/commit/fec6a7e38ea15bf107750d19bb73711e40e880ea), [`8dbac4f`](https://github.com/vultisig/vultisig-sdk/commit/8dbac4fe3bf9abc011dcf8fe690e2772ebeb3ede)]:
+  - @vultisig/core-chain@7.0.0
+
 ## 5.2.0
 
 ### Minor Changes
