@@ -24,7 +24,7 @@ import { PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 
 import { getBlockchainSpecificValue } from '../chainSpecific/KeysignChainSpecific'
 import { BuildKeysignPayloadError } from '../error'
-import { findSuiGasCoin, isSameSuiCoinType, suiNativeCoinType } from '../suiCoinSelection'
+import { isSameSuiCoinType, suiNativeCoinType } from '../suiCoinSelection'
 import { getKeysignAmount } from '../utils/getKeysignAmount'
 import { validateDestinationTag } from '../utils/rippleDestinationTag'
 import { assertBittensorDestinationStaysAlive } from './assertBittensorDestinationStaysAlive'
@@ -294,9 +294,12 @@ export const buildSendKeysignPayload = async ({
     ) {
       const { coins, gasBudget } = keysignPayload.blockchainSpecific.value
       const refinedBudget = gasBudget ? BigInt(gasBudget) : 0n
+      const hasCoveringSuiGasCoin = coins.some(
+        c => isSameSuiCoinType(c.coinType, suiNativeCoinType) && BigInt(c.balance) >= refinedBudget
+      )
       if (
         refinedBudget > 0n &&
-        !findSuiGasCoin(coins, refinedBudget) &&
+        !hasCoveringSuiGasCoin &&
         (await applySendSignData({
           coin,
           keysignPayload,

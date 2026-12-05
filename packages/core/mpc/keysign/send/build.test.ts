@@ -696,6 +696,47 @@ describe('buildSendKeysignPayload Sui address-balance send', () => {
     expect(payload.signData.case).toBeUndefined()
   })
 
+  it('retries SIP-58 funding when refined token gas exceeds every owned SUI gas coin', async () => {
+    const usdcId = `0x${'ef'.repeat(32)}::usdc::USDC`
+    getSuiAddressBalanceSendSignDataMock
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ signData: signSui, amount: 1_000n })
+    getCoinBalanceMock.mockResolvedValue(1_000n)
+    getChainSpecificMock.mockImplementation(async ({ keysignPayload }: { keysignPayload: KeysignPayload }) => ({
+      case: 'suicheSpecific',
+      value: create(SuiSpecificSchema, {
+        referenceGasPrice: '100',
+        gasBudget: '3450000',
+        coins:
+          keysignPayload.signData.case === 'signSui'
+            ? []
+            : [
+                { coinType: usdcId, balance: '5000000', coinObjectId: '0x1', version: '1', digest: 'd1' },
+                { coinType: '0x2::sui::SUI', balance: '3100000', coinObjectId: '0x2', version: '1', digest: 'd2' },
+              ],
+      }),
+    }))
+
+    const payload = await buildSendKeysignPayload({
+      coin: { chain: Chain.Sui, id: usdcId, ticker: 'USDC', address: `0x${'ab'.repeat(32)}`, decimals: 6 },
+      receiver: `0x${'cd'.repeat(32)}`,
+      amount: 1_000n,
+      vaultId: 'vault-public-key',
+      localPartyId: 'party-1',
+      publicKey: null,
+      hexPublicKeyOverride: 'ab'.repeat(32),
+      libType: 'DKLS',
+      walletCore: {} as never,
+    })
+
+    expect(payload.signData).toEqual(signSui)
+    expect(getSuiAddressBalanceSendSignDataMock).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({ skipCoinOnlyCheck: true })
+    )
+  })
+
   it('refuses rather than show an amount refinement the pre-built PTB does not carry', async () => {
     await expect(buildSuiPayload({ amount: 1_000n, balance: 999n + suiGasBudget })).rejects.toMatchObject({
       name: 'BuildKeysignPayloadError',
