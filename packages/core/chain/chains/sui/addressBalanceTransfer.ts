@@ -1,0 +1,137 @@
+import { Transaction, type TransactionObjectArgument } from '@mysten/sui/transactions'
+
+import type { SuiCoinObject } from './listAllCoins'
+
+/** Where a SIP-58 transfer takes the funds it sends, and what pays its gas. */
+export type SuiAddressBalanceFunding = {
+  /** Owned `Coin<coinType>` objects merged into the sent coin. */
+  coinInputs: SuiCoinObject[]
+  /** Amount redeemed from the sender's `coinType` address balance; `0n` for none. */
+  withdrawAmount: bigint
+  /** Native SUI only: amount split off the gas coin into the sent coin; `0n` for none. */
+  gasCoinAmount: bigint
+  /** Gas coin objects; empty pays gas from the sender's SUI address balance. */
+  gasPayment: SuiCoinObject[]
+}
+
+type BuildSuiAddressBalanceTransferInput = SuiAddressBalanceFunding & {
+  sender: string
+  recipient: string
+  coinType: string
+  amount: bigint
+  gasPrice: bigint
+  gasBudget: bigint
+  /** Current epoch; the transaction is valid for this epoch and the next. */
+  epoch: bigint
+  /** Base58 genesis checkpoint digest of the network. */
+  chainIdentifier: string
+  /** u32 that keeps two otherwise identical transfers from replaying each other. */
+  nonce: number
+}
+
+const sumBalances = (coins: readonly SuiCoinObject[]): bigint =>
+  coins.reduce((total, { balance }) => total + BigInt(balance), 0n)
+
+const toObjectRef = ({ coinObjectId, version, digest }: SuiCoinObject) => ({
+  objectId: coinObjectId,
+  version,
+  digest,
+})
+
+/**
+ * Builds the BCS `TransactionData` of a transfer that spends SIP-58 address
+ * balances (`0x2::coin::redeem_funds` over a `FundsWithdrawal` input), which
+ * WalletCore's `Pay` / `PaySui` cannot express.
+ *
+ * A gas coin version-locks the transaction against replay; with gas paid from
+ * the address balance there is none, so `TransactionExpiration::ValidDuring`
+ * bounds it to the current and next epoch instead (as `@mysten/sui` does when
+ * it resolves an empty gas payment).
+ */
+export const buildSuiAddressBalanceTransfer = async ({
+  sender,
+  recipient,
+  coinType,
+  amount,
+  coinInputs,
+  withdrawAmount,
+  gasCoinAmount,
+  gasPayment,
+  gasPrice,
+  gasBudget,
+  epoch,
+  chainIdentifier,
+  nonce,
+}: BuildSuiAddressBalanceTransferInput): Promise<Uint8Array> => {
+  if (amount <= 0n) {
+    throw new Error(`Sui address-balance transfer amount must be positive, got ${amount}`)
+  }
+  if (withdrawAmount < 0n || gasCoinAmount < 0n) {
+    throw new Error('Sui address-balance transfer funding amounts must be non-negative')
+  }
+  if (gasPrice <= 0n || gasBudget <= 0n) {
+    throw new Error('Sui address-balance transfer gasPrice and gasBudget must be positive')
+  }
+  if (
+    coinInputs.some(({ balance }) => BigInt(balance) <= 0n) ||
+    gasPayment.some(({ balance }) => BigInt(balance) <= 0n)
+  ) {
+    throw new Error('Sui address-balance transfer coin object balances must be positive')
+  }
+  const funded = sumBalances(coinInputs) + withdrawAmount + gasCoinAmount
+  if (funded < amount) {
+    throw new Error(`Sui address-balance transfer funds ${funded} but sends ${amount}`)
+  }
+  if (gasCoinAmount > 0n && gasPayment.length === 0) {
+    throw new Error('Sui address-balance transfer splits the gas coin but pays gas from the address balance')
+  }
+
+  const tx = new Transaction()
+  tx.setSender(sender)
+
+  const sources: TransactionObjectArgument[] = coinInputs.map(coin => tx.objectRef(toObjectRef(coin)))
+  if (withdrawAmount > 0n) {
+    sources.push(
+      tx.moveCall({
+        target: '0x2::coin::redeem_funds',
+        typeArguments: [coinType],
+        arguments: [tx.withdrawal({ amount: withdrawAmount, type: coinType })],
+      })
+    )
+  }
+  if (gasCoinAmount > 0n) {
+    const [fromGas] = tx.splitCoins(tx.gas, [gasCoinAmount])
+    sources.push(fromGas)
+  }
+
+  const [merged, ...rest] = sources
+  if (!merged) {
+    throw new Error('Sui address-balance transfer has no funding source')
+  }
+  if (rest.length > 0) {
+    tx.mergeCoins(merged, rest)
+  }
+
+  const sent = funded > amount ? tx.splitCoins(merged, [amount])[0] : merged
+  tx.transferObjects([sent], recipient)
+
+  tx.setGasPayment(gasPayment.map(toObjectRef))
+  tx.setGasOwner(sender)
+  tx.setGasPrice(gasPrice)
+  tx.setGasBudget(gasBudget)
+
+  if (gasPayment.length === 0) {
+    tx.setExpiration({
+      ValidDuring: {
+        minEpoch: epoch.toString(),
+        maxEpoch: (epoch + 1n).toString(),
+        minTimestamp: null,
+        maxTimestamp: null,
+        chain: chainIdentifier,
+        nonce,
+      },
+    })
+  }
+
+  return tx.build()
+}

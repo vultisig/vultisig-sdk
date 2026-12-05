@@ -28,6 +28,7 @@ import { getKeysignAmount } from '../utils/getKeysignAmount'
 import { validateDestinationTag } from '../utils/rippleDestinationTag'
 import { assertBittensorDestinationStaysAlive } from './assertBittensorDestinationStaysAlive'
 import { getCosmosWasmTokenTransferPayload } from './cosmosWasm'
+import { getSuiAddressBalanceSendSignData } from './suiAddressBalance'
 
 export type BuildSendKeysignPayloadInput = {
   coin: AccountCoin
@@ -100,6 +101,42 @@ const assertTonMemoFits = ({ coin, keysignPayload }: AssertTonMemoFitsInput): vo
     // Re-raised as a domain error so callers stop retrying and show it; the
     // validator's message already names the real cap and the actual length.
     throw new BuildKeysignPayloadError('ton-memo-too-long', error instanceof Error ? error.message : String(error))
+  }
+}
+
+type GetSendSignDataInput = {
+  coin: AccountCoin
+  keysignPayload: KeysignPayload
+  sendMaxAmount?: boolean
+}
+
+/**
+ * Applies pre-built `signData` for a Sui transfer that only SIP-58 address
+ * balances can fund, updating `toAmount` when `sendMaxAmount` reserves gas.
+ */
+const applySendSignData = async ({ coin, keysignPayload, sendMaxAmount }: GetSendSignDataInput): Promise<void> => {
+  if (coin.chain !== Chain.Sui) return
+
+  const resolved = await getSuiAddressBalanceSendSignData(keysignPayload, { sendMaxAmount })
+  if (!resolved) return
+
+  keysignPayload.signData = resolved.signData
+  keysignPayload.toAmount = resolved.amount.toString()
+}
+
+type AssertPrebuiltAmountKeptInput = {
+  keysignPayload: KeysignPayload
+  builtAmount: string
+}
+
+/**
+ * Rejects an amount refinement that a pre-built Sui PTB does not carry: the
+ * bytes already encode the amount, so clamping only `toAmount` would sign one
+ * amount and show another.
+ */
+const assertPrebuiltAmountKept = ({ keysignPayload, builtAmount }: AssertPrebuiltAmountKeptInput): void => {
+  if (keysignPayload.signData.case === 'signSui' && keysignPayload.toAmount !== builtAmount) {
+    throw new BuildKeysignPayloadError('not-enough-funds')
   }
 }
 
@@ -206,6 +243,8 @@ export const buildSendKeysignPayload = async ({
       : undefined,
   })
 
+  await applySendSignData({ coin, keysignPayload, sendMaxAmount })
+
   keysignPayload.blockchainSpecific = cosmosWasmTokenTransferPayload
     ? await getChainSpecific({
         keysignPayload,
@@ -231,11 +270,14 @@ export const buildSendKeysignPayload = async ({
   // Refinement reads the payload (balance, fee, UTXOs), never the WalletCore
   // key, so it runs on the `hexPublicKeyOverride` path too (#1390). Skipping it
   // there left a MAX send signing a stale `balance - fee` the chain rejects.
+  const builtAmount = keysignPayload.toAmount
   keysignPayload = await refineKeysignAmount({
     keysignPayload,
     walletCore,
     balance,
   })
+
+  assertPrebuiltAmountKept({ keysignPayload, builtAmount })
 
   if (isChainOfKind(coin.chain, 'utxo')) {
     keysignPayload = await refineKeysignUtxo({
