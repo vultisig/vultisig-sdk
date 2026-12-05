@@ -1313,8 +1313,8 @@ export const findSwapQuotes = async (input: FindSwapQuoteInput): Promise<FindSwa
 
     proactiveTradingHalt ??= asTradingHaltedSwapError(result.reason)
 
-    // SwapKit raises this only after confirming the pair is structurally
-    // supported, so it is unambiguously an amount problem (#4418). Reuse the
+    // SwapKit raises this only after confirming one provider lists both
+    // tokens, so it is unambiguously an amount problem (#4418). Reuse the
     // same copy as the THORChain dust-threshold path.
     if (
       result.reason instanceof SwapKitAmountBelowMinimumError ||

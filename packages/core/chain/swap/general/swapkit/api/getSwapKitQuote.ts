@@ -1190,14 +1190,9 @@ export const getSwapKitQuote = async ({
   try {
     route = await getBestSwapKitRoute(quoteBody, to.decimals)
   } catch (error) {
-    // SwapKit's `noRoutesFound` 404 can't distinguish "amount below provider
-    // minimum" from "pair unsupported". When the pair IS structurally supported
-    // (per the /providers snapshot), reclassify so the form shows the actionable
-    // "amount too small" copy instead of a misleading "no route" error (#4418).
-    if (
-      error instanceof SwapKitNoEligibleRoutesError &&
-      (await isSwapKitPairSupported({ from: source.chain, to: to.chain }))
-    ) {
+    // `noRoutesFound` is also SwapKit's answer to an amount under the provider
+    // minimum; one provider listing both tokens means that is the cause.
+    if (error instanceof SwapKitNoEligibleRoutesError && (await isSwapKitPairSupported({ from: source, to }))) {
       throw new SwapKitAmountBelowMinimumError(source.chain, to.chain)
     }
     throw error
