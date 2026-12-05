@@ -24,6 +24,7 @@ import { PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 
 import { getBlockchainSpecificValue } from '../chainSpecific/KeysignChainSpecific'
 import { BuildKeysignPayloadError } from '../error'
+import { findSuiGasCoin, isSameSuiCoinType, suiNativeCoinType } from '../suiCoinSelection'
 import { getKeysignAmount } from '../utils/getKeysignAmount'
 import { validateDestinationTag } from '../utils/rippleDestinationTag'
 import { assertBittensorDestinationStaysAlive } from './assertBittensorDestinationStaysAlive'
@@ -282,6 +283,30 @@ export const buildSendKeysignPayload = async ({
 
   try {
     keysignPayload.blockchainSpecific = await resolveChainSpecific()
+    // For a Sui token send, legacy coin selection does not throw if refined gas
+    // outgrew every owned SUI gas coin; check coverage here and retry SIP-58.
+    if (
+      coin.chain === Chain.Sui &&
+      keysignPayload.signData.case !== 'signSui' &&
+      coin.id &&
+      !isSameSuiCoinType(coin.id, suiNativeCoinType) &&
+      keysignPayload.blockchainSpecific.case === 'suicheSpecific'
+    ) {
+      const { coins, gasBudget } = keysignPayload.blockchainSpecific.value
+      const refinedBudget = gasBudget ? BigInt(gasBudget) : 0n
+      if (
+        refinedBudget > 0n &&
+        !findSuiGasCoin(coins, refinedBudget) &&
+        (await applySendSignData({
+          coin,
+          keysignPayload,
+          sendMaxAmount,
+          skipCoinOnlyCheck: true,
+        }))
+      ) {
+        keysignPayload.blockchainSpecific = await resolveChainSpecific()
+      }
+    }
   } catch (error) {
     // If legacy Sui gas refinement raised the budget above owned coin coverage,
     // retry through SIP-58 address-balance funding before failing.
@@ -289,7 +314,7 @@ export const buildSendKeysignPayload = async ({
       coin.chain === Chain.Sui &&
       keysignPayload.signData.case !== 'signSui' &&
       error instanceof Error &&
-      /Insufficient Sui coin balance|No single Sui gas coin/i.test(error.message) &&
+      /Insufficient Sui coin balance|Insufficient SUI balance|No single Sui gas coin/i.test(error.message) &&
       (await applySendSignData({
         coin,
         keysignPayload,
