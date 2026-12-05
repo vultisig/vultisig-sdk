@@ -2,7 +2,7 @@ import { Chain, EvmChain } from '@vultisig/core-chain/Chain'
 import { isChainOfKind } from '@vultisig/core-chain/ChainKind'
 import { getEvmNumericChainId } from '@vultisig/core-chain/chains/evm/chainInfo'
 import { getSwapKitConfig } from '@vultisig/core-chain/swap/general/swapkit/config'
-import { SwapKitEnabledChain, SwapKitSourceChain } from '@vultisig/core-chain/swap/general/swapkit/SwapKitEnabledChains'
+import { SwapKitEnabledChain } from '@vultisig/core-chain/swap/general/swapkit/SwapKitEnabledChains'
 import { attempt } from '@vultisig/lib-utils/attempt'
 
 /**
@@ -141,6 +141,8 @@ type ProvidersCache = {
 type SwapKitTokenInfo = {
   chain: string
   chainId: string
+  /** Contract address; '' for a chain's native asset. */
+  address: string
 }
 
 type TokensCache = {
@@ -199,12 +201,12 @@ const parseTokens = (data: unknown): SwapKitTokenInfo[] => {
       return []
     }
 
-    const { chain, chainId } = entry as Record<string, unknown>
+    const { chain, chainId, address } = entry as Record<string, unknown>
     if (typeof chain !== 'string' || (typeof chainId !== 'string' && typeof chainId !== 'number')) {
       return []
     }
 
-    return [{ chain, chainId: String(chainId) }]
+    return [{ chain, chainId: String(chainId), address: typeof address === 'string' ? address : '' }]
   })
 }
 
@@ -360,41 +362,61 @@ export const getSwapKitProviders = async (): Promise<SwapKitProviderInfo[]> => {
   return result.data
 }
 
+type SwapKitPairAsset = {
+  chain: Chain
+  /** Contract address; undefined for a chain's native asset. */
+  id?: string
+}
+
+const toSwapKitTokenKey = (providerChainId: string, address: string | undefined) =>
+  `${providerChainId}:${(address ?? '').toLowerCase()}`
+
 /**
  * SwapKit collapses "amount below provider minimum" and "pair not supported" into
  * the same `noRoutesFound` 404, so the envelope alone can't disambiguate them.
- * Cross-check the cached `/providers` snapshot: if a single quote-allowlisted provider
- * enables BOTH chains, the pair is structurally supported, so a no-route result
- * must be amount-related. Mirrors vultisig-ios #4418.
+ * Cross-check the cached `/providers` and `/tokens` snapshots: if a single
+ * quote-allowlisted provider enables both chains AND lists both tokens, the pair
+ * is routable, so a no-route result must be amount-related. A provider that
+ * enables both chains but lists only one of the tokens never routes the pair at
+ * any amount, so that stays "no route".
  *
- * Intersection on a SINGLE provider (not a union across providers): a provider
- * that enables both chains is far likelier to actually route between them than
- * two providers each covering one side. Fails open (returns `true`) when the
- * snapshot is unavailable — degrading to "amount too small" beats a misleading
- * "no route" message.
+ * Fails open (returns `true`) when the providers snapshot or a candidate
+ * provider's token list is unavailable — degrading to "amount too small" beats a
+ * misleading "no route" message.
  */
 export const isSwapKitPairSupported = async ({
   from,
   to,
 }: {
-  from: SwapKitSourceChain
-  to: Chain
+  from: SwapKitPairAsset
+  to: SwapKitPairAsset
 }): Promise<boolean> => {
   const providers = await getSwapKitProviders()
   if (providers.length === 0) {
     return true
   }
 
-  const fromId = getSwapKitProviderChainId(from)
-  const toId = getSwapKitProviderChainId(to)
+  const fromId = getSwapKitProviderChainId(from.chain)
+  const toId = getSwapKitProviderChainId(to.chain)
   if (!fromId || !toId) {
     return false
   }
 
-  return providers.some(
+  const candidates = providers.filter(
     ({ provider, enabledChainIds }) =>
       swapKitAllowedProviderNames.has(normalizeSwapKitProvider(provider)) &&
       enabledChainIds.includes(fromId) &&
       enabledChainIds.includes(toId)
   )
+  const tokenLists = await Promise.all(candidates.map(({ provider }) => getSwapKitTokens(provider)))
+  const fromKey = toSwapKitTokenKey(fromId, from.id)
+  const toKey = toSwapKitTokenKey(toId, to.id)
+
+  return tokenLists.some(tokens => {
+    if (tokens === null) {
+      return true
+    }
+    const keys = new Set(tokens.map(token => toSwapKitTokenKey(token.chainId, token.address)))
+    return keys.has(fromKey) && keys.has(toKey)
+  })
 }
