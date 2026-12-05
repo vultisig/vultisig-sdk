@@ -1,4 +1,5 @@
 import { Transaction, type TransactionObjectArgument } from '@mysten/sui/transactions'
+import { normalizeStructTag, SUI_TYPE_ARG } from '@mysten/sui/utils'
 
 import type { SuiCoinObject } from './listAllCoins'
 
@@ -87,6 +88,9 @@ export const buildSuiAddressBalanceTransfer = async ({
   }
   if (gasCoinAmount > 0n && gasPayment.length === 0) {
     throw new Error('Sui address-balance transfer splits the gas coin but pays gas from the address balance')
+  }
+  if (gasCoinAmount > 0n && normalizeStructTag(coinType) !== normalizeStructTag(SUI_TYPE_ARG)) {
+    throw new Error(`Sui address-balance transfer cannot split GasCoin for non-SUI coinType ${coinType}`)
   }
 
   const tx = new Transaction()

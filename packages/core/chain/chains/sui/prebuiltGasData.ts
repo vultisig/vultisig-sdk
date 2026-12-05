@@ -1,13 +1,11 @@
 import { bcs } from '@mysten/sui/bcs'
-import { fromBase64 } from '@mysten/sui/utils'
+import { fromBase64, toBase64 } from '@mysten/sui/utils'
 import { attempt } from '@vultisig/lib-utils/attempt'
 
 export type SuiPrebuiltGasData = {
   gasBudget: string
   referenceGasPrice: string
 }
-
-const canonicalBase64Pattern = /^[A-Za-z0-9+/]*={0,2}$/
 
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((byte, index) => byte === b[index])
@@ -47,20 +45,6 @@ const suiTransactionData = bcs.enum('TransactionData', {
   }),
 })
 
-type ParsedTransactionData = ReturnType<typeof suiTransactionData.parse>
-
-const hasValidAllowedProposers = (expiration: ParsedTransactionData['V1']['expiration']): boolean => {
-  if (expiration.$kind !== 'Validity') return true
-  const allowed = expiration.Validity.allowedProposers
-  if (!allowed) return true
-  const { proposers } = allowed
-  if (proposers.length === 0) return false
-  for (let i = 1; i < proposers.length; i += 1) {
-    if (proposers[i] <= proposers[i - 1]) return false
-  }
-  return true
-}
-
 /**
  * Read the gas budget and price already baked into a pre-built Sui transaction
  * (a dApp-supplied or SwapKit-supplied PTB, base64 BCS `TransactionData`).
@@ -72,19 +56,16 @@ const hasValidAllowedProposers = (expiration: ParsedTransactionData['V1']['expir
  * transaction.
  */
 export const getSuiPrebuiltGasData = (unsignedTxMsg: string): SuiPrebuiltGasData | undefined => {
-  if (unsignedTxMsg.length === 0 || unsignedTxMsg.length % 4 !== 0 || !canonicalBase64Pattern.test(unsignedTxMsg)) {
+  if (!unsignedTxMsg) {
     return undefined
   }
   const result = attempt(() => {
     const rawBytes = fromBase64(unsignedTxMsg)
-    if (Buffer.from(rawBytes).toString('base64') !== unsignedTxMsg) {
+    if (toBase64(rawBytes) !== unsignedTxMsg) {
       return undefined
     }
     const decoded = suiTransactionData.parse(rawBytes)
     if (!bytesEqual(rawBytes, suiTransactionData.serialize(decoded).toBytes())) {
-      return undefined
-    }
-    if (!hasValidAllowedProposers(decoded.V1.expiration)) {
       return undefined
     }
     return decoded.V1.gasData

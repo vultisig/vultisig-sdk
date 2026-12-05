@@ -52,15 +52,6 @@ describe('getSuiPrebuiltGasData', () => {
     expect(getSuiPrebuiltGasData(withExpiration([3, 0xde, 0xad, 0xbe, 0xef]))).toBeUndefined()
   })
 
-  it('rejects Validity with empty or unsorted allowed proposers', () => {
-    const raw = fromBase64(golden.suiAddressBalanceSend.bcsBase64)
-    const window = Array.from(raw.subarray(raw.length - validDuringLength + 1))
-    const emptyProposers = withExpiration([3, ...window, 1, 0x34, 0x05, 0, 0, 0, 0, 0, 0, 0])
-    const unsortedProposers = withExpiration([3, ...window, 1, 0x34, 0x05, 0, 0, 0, 0, 0, 0, 2, 3, 0, 0, 0, 1, 0, 0, 0])
-    expect(getSuiPrebuiltGasData(emptyProposers)).toBeUndefined()
-    expect(getSuiPrebuiltGasData(unsortedProposers)).toBeUndefined()
-  })
-
   it('still reads gas from a coin-object transfer with no expiration', async () => {
     const tx = new Transaction()
     tx.setSender(golden.sender)
