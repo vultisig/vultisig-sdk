@@ -281,10 +281,14 @@ export const buildSendKeysignPayload = async ({
           ...(coin.chain === Chain.Ton && tonGasless ? { gasless: true } : {}),
         })
 
+  const retrySuiAddressBalance = () =>
+    applySendSignData({ coin, keysignPayload, sendMaxAmount, skipCoinOnlyCheck: true })
+
+  let needsSuiRetry = false
   try {
     keysignPayload.blockchainSpecific = await resolveChainSpecific()
     // For a Sui token send, legacy coin selection does not throw if refined gas
-    // outgrew every owned SUI gas coin; check coverage here and retry SIP-58.
+    // outgrew every owned SUI gas coin; check coverage before proceeding.
     if (
       coin.chain === Chain.Sui &&
       keysignPayload.signData.case !== 'signSui' &&
@@ -294,41 +298,24 @@ export const buildSendKeysignPayload = async ({
     ) {
       const { coins, gasBudget } = keysignPayload.blockchainSpecific.value
       const refinedBudget = gasBudget ? BigInt(gasBudget) : 0n
-      const hasCoveringSuiGasCoin = coins.some(
-        c => isSameSuiCoinType(c.coinType, suiNativeCoinType) && BigInt(c.balance) >= refinedBudget
-      )
-      if (
+      needsSuiRetry =
         refinedBudget > 0n &&
-        !hasCoveringSuiGasCoin &&
-        (await applySendSignData({
-          coin,
-          keysignPayload,
-          sendMaxAmount,
-          skipCoinOnlyCheck: true,
-        }))
-      ) {
-        keysignPayload.blockchainSpecific = await resolveChainSpecific()
-      }
+        !coins.some(c => isSameSuiCoinType(c.coinType, suiNativeCoinType) && BigInt(c.balance) >= refinedBudget)
     }
   } catch (error) {
-    // If legacy Sui gas refinement raised the budget above owned coin coverage,
-    // retry through SIP-58 address-balance funding before failing.
-    if (
+    const isSuiCoinShortfall =
       coin.chain === Chain.Sui &&
       keysignPayload.signData.case !== 'signSui' &&
       error instanceof Error &&
-      /Insufficient Sui coin balance|Insufficient SUI balance|No single Sui gas coin/i.test(error.message) &&
-      (await applySendSignData({
-        coin,
-        keysignPayload,
-        sendMaxAmount,
-        skipCoinOnlyCheck: true,
-      }))
-    ) {
-      keysignPayload.blockchainSpecific = await resolveChainSpecific()
-    } else {
+      /Insufficient Sui coin balance|Insufficient SUI balance|No single Sui gas coin/i.test(error.message)
+    if (!isSuiCoinShortfall || !(await retrySuiAddressBalance())) {
       throw error
     }
+    keysignPayload.blockchainSpecific = await resolveChainSpecific()
+  }
+
+  if (needsSuiRetry && (await retrySuiAddressBalance())) {
+    keysignPayload.blockchainSpecific = await resolveChainSpecific()
   }
 
   const balance = await getCoinBalance(coin)

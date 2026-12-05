@@ -174,7 +174,10 @@ const getSimulatedGasBudget = (simulation: SuiTransactionResultLike): bigint => 
   )
 }
 
-const randomU32 = (): number => new DataView(randomBytes(4).buffer).getUint32(0)
+const randomU32 = (): number => {
+  const bytes = randomBytes(4)
+  return new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0)
+}
 
 export type SuiAddressBalanceSendResult = {
   signData: KeysignPayload['signData']
