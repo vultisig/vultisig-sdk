@@ -1010,6 +1010,11 @@
       "import": "./dist/chains/solana/staking/tx/stakingPayload.js",
       "default": "./dist/chains/solana/staking/tx/stakingPayload.js"
     },
+    "./chains/sui/addressBalanceTransfer": {
+      "types": "./dist/chains/sui/addressBalanceTransfer.d.ts",
+      "import": "./dist/chains/sui/addressBalanceTransfer.js",
+      "default": "./dist/chains/sui/addressBalanceTransfer.js"
+    },
     "./chains/sui/buildTransactionFromJson": {
       "types": "./dist/chains/sui/buildTransactionFromJson.d.ts",
       "import": "./dist/chains/sui/buildTransactionFromJson.js",

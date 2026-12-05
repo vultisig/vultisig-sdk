@@ -6,6 +6,7 @@ import {
   CosmosSpecificSchema,
   PolkadotSpecificSchema,
   RippleSpecificSchema,
+  SuiSpecificSchema,
   TonSpecificSchema,
   TransactionType,
 } from '@vultisig/core-mpc/types/vultisig/keysign/v1/blockchain_specific_pb'
@@ -21,6 +22,7 @@ const {
   getKeysignUtxoInfoMock,
   getBittensorCoinBalanceMock,
   refineKeysignUtxoMock,
+  getSuiAddressBalanceSendSignDataMock,
 } = vi.hoisted(() => ({
   getChainSpecificMock: vi.fn(),
   getCoinBalanceMock: vi.fn(),
@@ -29,6 +31,7 @@ const {
   // The real UTXO refinement plans with WalletCore, which these unit tests stub
   // out, so it only records that it ran and passes the payload through.
   refineKeysignUtxoMock: vi.fn(async ({ keysignPayload }: { keysignPayload: KeysignPayload }) => keysignPayload),
+  getSuiAddressBalanceSendSignDataMock: vi.fn(),
 }))
 
 vi.mock('@vultisig/core-mpc/keysign/chainSpecific', () => ({
@@ -45,6 +48,9 @@ vi.mock('@vultisig/core-chain/coin/balance/resolvers/bittensor', () => ({
 }))
 vi.mock('@vultisig/core-mpc/keysign/refine/utxo', () => ({
   refineKeysignUtxo: refineKeysignUtxoMock,
+}))
+vi.mock('./suiAddressBalance', () => ({
+  getSuiAddressBalanceSendSignData: getSuiAddressBalanceSendSignDataMock,
 }))
 // Wrapped, not replaced: the amount refinement runs for real unless a test
 // opts out because its chain-specific fixture is not that chain's.
@@ -637,5 +643,63 @@ describe('buildSendKeysignPayload refinement on the hexPublicKeyOverride path', 
     })
 
     expect(refineKeysignUtxoMock).toHaveBeenCalledOnce()
+  })
+})
+
+describe('buildSendKeysignPayload Sui address-balance send', () => {
+  const suiGasBudget = 3_000_000n
+  const signSui = { case: 'signSui', value: { unsignedTxMsg: 'cHRi' } } as const
+
+  const buildSuiPayload = ({ amount, balance }: { amount: bigint; balance: bigint }) => {
+    getCoinBalanceMock.mockResolvedValue(balance)
+    getChainSpecificMock.mockImplementation(async ({ keysignPayload }: { keysignPayload: KeysignPayload }) => ({
+      case: 'suicheSpecific',
+      value: create(SuiSpecificSchema, {
+        referenceGasPrice: '100',
+        gasBudget: keysignPayload.signData.case === 'signSui' ? suiGasBudget.toString() : '',
+      }),
+    }))
+
+    return buildSendKeysignPayload({
+      coin: { chain: Chain.Sui, ticker: 'SUI', address: `0x${'ab'.repeat(32)}`, decimals: 9 },
+      receiver: `0x${'cd'.repeat(32)}`,
+      amount,
+      vaultId: 'vault-public-key',
+      localPartyId: 'party-1',
+      publicKey: null,
+      hexPublicKeyOverride: 'ab'.repeat(32),
+      libType: 'DKLS',
+      walletCore: {} as never,
+    })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getKeysignUtxoInfoMock.mockResolvedValue(undefined)
+    getSuiAddressBalanceSendSignDataMock.mockResolvedValue({ signData: signSui, amount: 1_000n })
+  })
+
+  it('carries the address-balance PTB to fee resolution alongside the displayed recipient and amount', async () => {
+    const payload = await buildSuiPayload({ amount: 1_000n, balance: 1_000n + suiGasBudget })
+
+    expect(payload.signData).toEqual(signSui)
+    expect(payload.toAddress).toBe(`0x${'cd'.repeat(32)}`)
+    expect(payload.toAmount).toBe('1000')
+    expect(getChainSpecificMock.mock.calls[0][0].keysignPayload.signData).toEqual(signSui)
+  })
+
+  it('leaves a send the owned coins cover on the WalletCore path', async () => {
+    getSuiAddressBalanceSendSignDataMock.mockResolvedValue(undefined)
+
+    const payload = await buildSuiPayload({ amount: 1_000n, balance: 1_000n + suiGasBudget })
+
+    expect(payload.signData.case).toBeUndefined()
+  })
+
+  it('refuses rather than show an amount refinement the pre-built PTB does not carry', async () => {
+    await expect(buildSuiPayload({ amount: 1_000n, balance: 999n + suiGasBudget })).rejects.toMatchObject({
+      name: 'BuildKeysignPayloadError',
+      type: 'not-enough-funds',
+    })
   })
 })
