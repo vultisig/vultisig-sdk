@@ -1495,11 +1495,19 @@ describe('getSwapKitQuote', () => {
     })
   })
 
+  const nearBchEthTokens = [
+    { chain: 'BCH', chainId: 'bitcoincash', address: null },
+    { chain: 'ETH', chainId: '1', address: null },
+  ]
+
   it('reclassifies noRoutesFound to an amount-below-minimum error when the pair is structurally supported (#4418)', async () => {
     resetSwapKitProvidersCache()
     const fetchMock = vi.fn(async (url: string) => {
       if (typeof url === 'string' && url.endsWith('/providers')) {
         return response([{ provider: 'NEAR', enabledChainIds: ['bitcoincash', '1'] }])
+      }
+      if (typeof url === 'string' && url.includes('/tokens?provider=NEAR')) {
+        return response({ tokens: nearBchEthTokens })
       }
       return response({ error: 'noRoutesFound', message: 'No routes found for BCH.BCH -> ETH.ETH' }, false, 404)
     })
