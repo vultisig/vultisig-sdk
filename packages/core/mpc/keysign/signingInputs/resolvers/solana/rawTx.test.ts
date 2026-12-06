@@ -13,6 +13,7 @@ import { Chain } from '@vultisig/core-chain/Chain'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
 import { getTxHash } from '@vultisig/core-chain/tx/hash'
 import { decodeSigningOutput } from '@vultisig/core-chain/tw/signingOutput'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { initWasm, TW, type WalletCore } from '@trustwallet/wallet-core'
 import type { PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 import base58 from 'bs58'
@@ -44,7 +45,7 @@ let feePayer: SolPublicKey
 
 beforeAll(async () => {
   walletCore = await initWasm()
-  const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
+  const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
   publicKey = privateKey.getPublicKeyEd25519()
   feePayer = new SolPublicKey(new Uint8Array(publicKey.data()))
 })
@@ -95,7 +96,7 @@ function buildV0AltTx(): Uint8Array {
 }
 
 const edKeyPair = (seed: number) => {
-  const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(seed))
+  const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(seed)))
   const publicKey = privateKey.getPublicKeyEd25519()
   return {
     privateKey,
@@ -105,7 +106,7 @@ const edKeyPair = (seed: number) => {
 }
 
 const signMessage = (privateKey: ReturnType<typeof edKeyPair>['privateKey'], message: Uint8Array) =>
-  new Uint8Array(privateKey.sign(message, walletCore.Curve.ed25519))
+  new Uint8Array(shouldBePresent(privateKey.sign(message, walletCore.Curve.ed25519)))
 
 /**
  * The sponsored / multi-signer shape from sdk#2415: a v0 tx with three
@@ -479,7 +480,7 @@ describe('signSolana pre-image — byte identity (sdk#1204)', () => {
 
 describe('signSolana pipeline e2e (encode → hash → sign → compile)', () => {
   const signAndCompile = (txBytesList: Uint8Array[]) => {
-    const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
     const keysignPayload = buildSignSolanaPayload(txBytesList.map(tx => Buffer.from(tx).toString('base64')))
 
     return getEncodedSigningInputs({ keysignPayload, walletCore }).then(inputs => {
@@ -499,7 +500,7 @@ describe('signSolana pipeline e2e (encode → hash → sign → compile)', () =>
         const [message] = hashes
 
         // EdDSA 'raw' format uses canonical R || S byte order end to end.
-        const rawSignature = privateKey.sign(message, walletCore.Curve.ed25519)
+        const rawSignature = shouldBePresent(privateKey.sign(message, walletCore.Curve.ed25519))
         const signatures = {
           [hex(message)]: {
             msg: '',

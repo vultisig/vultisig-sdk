@@ -40,10 +40,13 @@ export const getUtxoSigningInputs: SigningInputsResolver<'utxo'> = async ({ keys
 
   const scriptType = utxoChainScriptType[chain]
 
-  const pubKeyHash = match(scriptType, {
-    wpkh: () => lockScript.matchPayToWitnessPublicKeyHash(),
-    pkh: () => lockScript.matchPayToPubkeyHash(),
-  })
+  const pubKeyHash = shouldBePresent(
+    match(scriptType, {
+      wpkh: () => lockScript.matchPayToWitnessPublicKeyHash(),
+      pkh: () => lockScript.matchPayToPubkeyHash(),
+    }),
+    'UTXO public key hash'
+  )
 
   const scriptKey = Buffer.from(pubKeyHash).toString('hex')
 

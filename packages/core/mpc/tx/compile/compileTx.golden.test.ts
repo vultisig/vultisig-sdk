@@ -41,6 +41,7 @@ import { join } from 'path'
 import { create, toBinary } from '@bufbuild/protobuf'
 import { blake2b } from '@noble/hashes/blake2.js'
 import { deriveCardanoAddress } from '@vultisig/core-chain/publicKey/address/cardano'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { initWasm, TW, type WalletCore } from '@trustwallet/wallet-core'
 import type { PrivateKey, PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 import { decode as cborDecode } from 'cbor-x'
@@ -217,7 +218,7 @@ const signatureForHash = ({
   curve: WalletCore['Curve']['secp256k1']
   format: SignatureFormat
 }): KeysignSignature => {
-  const signature = privateKey.sign(hash, curve)
+  const signature = shouldBePresent(privateKey.sign(hash, curve))
 
   if (format === 'rawWithRecoveryId') {
     return {
@@ -304,7 +305,7 @@ describe('compileTx golden vectors', () => {
   })
 
   it('matches WalletCore and viem for a legacy Ethereum transfer', () => {
-    const privateKey = walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY))
     const publicKey = privateKey.getPublicKeySecp256k1(false)
     const signingInput = TW.Ethereum.Proto.SigningInput.create({
       chainId: new Uint8Array([1]),
@@ -469,7 +470,7 @@ describe('compileTx golden vectors', () => {
   })
 
   it('matches WalletCore for a Solana transfer transaction', () => {
-    const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
     const publicKey = privateKey.getPublicKeyEd25519()
     const sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.solana).description()
     const signingInput = TW.Solana.Proto.SigningInput.create({
@@ -515,7 +516,7 @@ describe('compileTx golden vectors', () => {
   // BOTH suites' expectation at once - no risk of updating one copy and not the other.
   it('matches the shared cross-encoder golden vector for a Solana transfer', () => {
     const fx = SOLANA_CROSS_ENCODER_FIXTURE
-    const privateKey = walletCore.PrivateKey.createWithData(Buffer.from(fx.senderPrivateKeyHex, 'hex'))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(Buffer.from(fx.senderPrivateKeyHex, 'hex')))
     const publicKey = privateKey.getPublicKeyEd25519()
     const sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.solana).description()
     const signingInput = TW.Solana.Proto.SigningInput.create({
@@ -541,10 +542,10 @@ describe('compileTx golden vectors', () => {
   })
 
   it('matches WalletCore for a Cosmos protobuf MsgSend', () => {
-    const privateKey = walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY))
     const publicKey = privateKey.getPublicKeySecp256k1(true)
     const recipient = walletCore.AnyAddress.createWithPublicKey(
-      walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)).getPublicKeySecp256k1(true),
+      shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))).getPublicKeySecp256k1(true),
       walletCore.CoinType.cosmos
     ).description()
     const sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.cosmos).description()
@@ -606,10 +607,12 @@ describe('compileTx golden vectors', () => {
   // copy and not the other.
   it('matches the shared cross-encoder golden vector for a Cosmos protobuf MsgSend', () => {
     const fx = COSMOS_CROSS_ENCODER_FIXTURE
-    const privateKey = walletCore.PrivateKey.createWithData(Buffer.from(fx.senderPrivateKeyHex, 'hex'))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(Buffer.from(fx.senderPrivateKeyHex, 'hex')))
     const publicKey = privateKey.getPublicKeySecp256k1(true)
     const recipient = walletCore.AnyAddress.createWithPublicKey(
-      walletCore.PrivateKey.createWithData(Buffer.from(fx.recipientPrivateKeyHex, 'hex')).getPublicKeySecp256k1(true),
+      shouldBePresent(
+        walletCore.PrivateKey.createWithData(Buffer.from(fx.recipientPrivateKeyHex, 'hex'))
+      ).getPublicKeySecp256k1(true),
       walletCore.CoinType.cosmos
     ).description()
     const sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.cosmos).description()
@@ -650,7 +653,7 @@ describe('compileTx golden vectors', () => {
   })
 
   it('matches WalletCore for a THORChain types.MsgDeposit (native RUNE swap)', () => {
-    const privateKey = walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY))
     const publicKey = privateKey.getPublicKeySecp256k1(true)
     const signerAddress = walletCore.AnyAddress.createWithPublicKey(
       publicKey,
@@ -658,7 +661,9 @@ describe('compileTx golden vectors', () => {
     ).description()
     // Mirrors toTwAddress(): the resolver hands MsgDeposit.signer the raw
     // bech32-decoded address bytes, not the string.
-    const signerBytes = walletCore.AnyAddress.createWithString(signerAddress, walletCore.CoinType.thorchain).data()
+    const signerBytes = shouldBePresent(
+      walletCore.AnyAddress.createWithString(signerAddress, walletCore.CoinType.thorchain)
+    ).data()
 
     const signingInput = TW.Cosmos.Proto.SigningInput.create({
       signingMode: TW.Cosmos.Proto.SigningMode.Protobuf,
@@ -722,10 +727,10 @@ describe('compileTx golden vectors', () => {
   })
 
   it('matches WalletCore for a Tron TransferContract', () => {
-    const privateKey = walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY))
     const publicKey = privateKey.getPublicKeySecp256k1(false)
     const sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.tron).description()
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))
+    const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)))
     const recipientPublicKey = recipientPrivateKey.getPublicKeySecp256k1(false)
     const recipient = walletCore.AnyAddress.createWithPublicKey(
       recipientPublicKey,
@@ -780,10 +785,10 @@ describe('compileTx golden vectors', () => {
   })
 
   it('matches WalletCore for a Ripple Payment', () => {
-    const privateKey = walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY))
     const publicKey = privateKey.getPublicKeySecp256k1(true)
     const account = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.xrp).description()
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))
+    const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)))
     const recipientPublicKey = recipientPrivateKey.getPublicKeySecp256k1(true)
     const destination = walletCore.AnyAddress.createWithPublicKey(
       recipientPublicKey,
@@ -915,8 +920,8 @@ describe('compileTx golden vectors', () => {
   })
 
   it('pins the manual Cardano witness wrapper', () => {
-    const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
+    const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)))
     const publicKey = cardanoPublicKeyFromEd25519(walletCore, privateKey, 2)
     const recipientPublicKey = cardanoPublicKeyFromEd25519(walletCore, recipientPrivateKey, 3)
     const sender = deriveCardanoAddress({ publicKey, walletCore })
@@ -964,8 +969,8 @@ describe('compileTx golden vectors', () => {
 
   it('attaches CIP-20 label-674 metadata when memo is present', () => {
     const MEMO = 'vultisig-test'
-    const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
+    const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)))
     const publicKey = cardanoPublicKeyFromEd25519(walletCore, privateKey, 2)
     const recipientPublicKey = cardanoPublicKeyFromEd25519(walletCore, recipientPrivateKey, 3)
     const sender = deriveCardanoAddress({ publicKey, walletCore })
@@ -1033,7 +1038,7 @@ describe('compileTx golden vectors', () => {
     const hashHex = hex(hashes[0])
 
     // Sign with the deterministic private key
-    const sig = privateKey.sign(hashes[0], walletCore.Curve.ed25519)
+    const sig = shouldBePresent(privateKey.sign(hashes[0], walletCore.Curve.ed25519))
     const keysignSig: KeysignSignature = {
       msg: '',
       r: hex(sig.slice(0, 32)),
@@ -1110,7 +1115,7 @@ describe('compileTx golden vectors', () => {
   })
 
   it('pins the custom Bittensor extrinsic assembly', () => {
-    const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
     const publicKey = privateKey.getPublicKeyEd25519()
     const callData = new Uint8Array([5, 0, 0, ...publicKey.data(), 4])
     const signedExtra = new Uint8Array([0x25, 0x02, 0x00, 0x00])
@@ -1205,9 +1210,11 @@ const cardanoPublicKeyFromEd25519 = (walletCore: WalletCore, privateKey: Private
   const spendingKey = Buffer.from(privateKey.getPublicKeyEd25519().data())
   const chainCode = Buffer.alloc(32, chainCodeByte)
 
-  return walletCore.PublicKey.createWithData(
-    concat([spendingKey, spendingKey, chainCode, chainCode]),
-    walletCore.PublicKeyType.ed25519Cardano
+  return shouldBePresent(
+    walletCore.PublicKey.createWithData(
+      concat([spendingKey, spendingKey, chainCode, chainCode]),
+      walletCore.PublicKeyType.ed25519Cardano
+    )
   )
 }
 
@@ -1234,8 +1241,8 @@ const compileUtxoGolden = ({
   byteFee: number
 }) => {
   const coinType = getCoinType({ walletCore, chain })
-  const privateKey = walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY)
-  const recipientPrivateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))
+  const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(ECDSA_PRIVATE_KEY))
+  const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)))
   const publicKey = privateKey.getPublicKeySecp256k1(true)
   const recipientPublicKey = recipientPrivateKey.getPublicKeySecp256k1(true)
 
@@ -1244,8 +1251,9 @@ const compileUtxoGolden = ({
 
   const lockScript = walletCore.BitcoinScript.lockScriptForAddress(sender, coinType)
   const scriptType = utxoChainScriptType[chain as keyof typeof utxoChainScriptType]
-  const pubKeyHash =
+  const pubKeyHash = shouldBePresent(
     scriptType === 'wpkh' ? lockScript.matchPayToWitnessPublicKeyHash() : lockScript.matchPayToPubkeyHash()
+  )
   const scriptKey = hex(pubKeyHash)
   const script =
     scriptType === 'wpkh'
