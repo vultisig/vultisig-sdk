@@ -211,8 +211,8 @@ export const getSuiAddressBalanceSendSignData = async (
     client.getBalance({ owner, coinType: suiNativeCoinType }),
     tokenCoinType ? client.getBalance({ owner, coinType: tokenCoinType }) : undefined,
   ])
-  const suiAddressBalance = BigInt(suiBalance.balance.addressBalance)
-  const tokenAddressBalance = tokenBalance ? BigInt(tokenBalance.balance.addressBalance) : 0n
+  const suiAddressBalance = BigInt(suiBalance.balance.addressBalance ?? 0)
+  const tokenAddressBalance = BigInt(tokenBalance?.balance.addressBalance ?? 0)
   if (suiAddressBalance === 0n && tokenAddressBalance === 0n) return undefined
 
   const [suiCoins, tokenCoins] = await Promise.all([
