@@ -18,6 +18,7 @@ import { create } from '@bufbuild/protobuf'
 import { blake2b } from '@noble/hashes/blake2.js'
 import { initWasm, TW, type WalletCore } from '@trustwallet/wallet-core'
 import { Chain } from '@vultisig/core-chain/Chain'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import {
   cborArray,
   cborBytes,
@@ -653,12 +654,14 @@ describe('keysign pipeline', () => {
 
   /** WalletCore's extended Cardano key, built the way `getPublicKey` builds it for a vault. */
   const cardanoPublicKey = (keyByte: number) => {
-    const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(keyByte))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(keyByte)))
     const spendingKey = new Uint8Array(privateKey.getPublicKeyEd25519().data())
     const chainCode = new Uint8Array(32).fill(0x02)
-    const publicKey = walletCore.PublicKey.createWithData(
-      concat([spendingKey, spendingKey, chainCode, chainCode]),
-      walletCore.PublicKeyType.ed25519Cardano
+    const publicKey = shouldBePresent(
+      walletCore.PublicKey.createWithData(
+        concat([spendingKey, spendingKey, chainCode, chainCode]),
+        walletCore.PublicKeyType.ed25519Cardano
+      )
     )
 
     return { privateKey, spendingKey, publicKey }
@@ -727,7 +730,7 @@ describe('keysign pipeline', () => {
     expect(hashes.map(hex)).toEqual([hex(blake2b(bodyCbor, { dkLen: 32 }))])
 
     const [hash] = hashes
-    const signature = vault.privateKey.sign(hash, walletCore.Curve.ed25519)
+    const signature = shouldBePresent(vault.privateKey.sign(hash, walletCore.Curve.ed25519))
     const compiled = compileTx({
       publicKey: vault.publicKey,
       txInputData,
@@ -783,7 +786,7 @@ describe('keysign pipeline', () => {
       txInputData,
       keysignPayload,
     })
-    const signature = cardanoPublicKey(0x05).privateKey.sign(hash, walletCore.Curve.ed25519)
+    const signature = shouldBePresent(cardanoPublicKey(0x05).privateKey.sign(hash, walletCore.Curve.ed25519))
 
     expect(() =>
       compileTx({

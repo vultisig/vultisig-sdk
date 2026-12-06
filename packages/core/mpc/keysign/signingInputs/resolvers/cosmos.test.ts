@@ -11,6 +11,7 @@ import {
 } from '@vultisig/core-mpc/types/vultisig/keysign/v1/blockchain_specific_pb'
 import { CoinSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/coin_pb'
 import { KeysignPayloadSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { getCosmosSigningInputs } from './cosmos'
@@ -28,8 +29,8 @@ describe('getCosmosSigningInputs gas limit', () => {
   beforeAll(async () => {
     walletCore = await initWasm()
 
-    const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)))
+    const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)))
     const publicKey = privateKey.getPublicKeySecp256k1(false)
     const recipientPublicKey = recipientPrivateKey.getPublicKeySecp256k1(false)
 
@@ -79,7 +80,7 @@ describe('getCosmosSigningInputs gas limit', () => {
 
     return {
       amount: input.fee?.amounts?.[0]?.amount,
-      gas: input.fee?.gas.toString(),
+      gas: input.fee?.gas?.toString(),
     }
   }
 
@@ -121,7 +122,7 @@ describe('getCosmosSigningInputs gas limit', () => {
   // completed. Pin the mobile-compatible bytes.
   it('signs a TerraClassic fee amount verbatim alongside a widened relayed gas limit', async () => {
     const terraClassicSender = walletCore.AnyAddress.createWithPublicKey(
-      walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)).getPublicKeySecp256k1(true),
+      shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))).getPublicKeySecp256k1(true),
       walletCore.CoinType.terra
     ).description()
 
@@ -153,12 +154,12 @@ describe('getCosmosSigningInputs gas limit', () => {
     })
 
     expect(input.fee?.amounts?.[0]?.amount).toBe('20000000')
-    expect(input.fee?.gas.toString()).toBe('321979')
+    expect(input.fee?.gas?.toString()).toBe('321979')
   })
 
   it('signs a TerraClassic USTC fee as one uusd coin, matching mobile signers', async () => {
     const terraClassicSender = walletCore.AnyAddress.createWithPublicKey(
-      walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)).getPublicKeySecp256k1(true),
+      shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))).getPublicKeySecp256k1(true),
       walletCore.CoinType.terra
     ).description()
 
@@ -190,7 +191,7 @@ describe('getCosmosSigningInputs gas limit', () => {
 
     expect(input.fee?.amounts).toHaveLength(1)
     expect(input.fee?.amounts?.[0]).toMatchObject({ denom: 'uusd', amount: '1225000' })
-    expect(input.fee?.gas.toString()).toBe('300000')
+    expect(input.fee?.gas?.toString()).toBe('300000')
   })
 
   it('keeps THORChain on its static gas limit without inserting its message-processing fee into authInfo', async () => {
@@ -222,7 +223,7 @@ describe('getCosmosSigningInputs gas limit', () => {
       walletCore,
     })
 
-    expect(input.fee?.gas.toString()).toBe('20000000')
+    expect(input.fee?.gas?.toString()).toBe('20000000')
     expect(input.fee?.amounts).toEqual([])
   })
 
@@ -253,7 +254,7 @@ describe('getCosmosSigningInputs gas limit', () => {
       walletCore,
     })
 
-    expect(input.fee?.gas.toString()).toBe('2000000000')
+    expect(input.fee?.gas?.toString()).toBe('2000000000')
     expect(input.fee?.amounts).toEqual([])
   })
 
@@ -313,7 +314,7 @@ describe('getCosmosSigningInputs gas limit', () => {
       secured: true,
     })
     expect(depositCoin?.amount).toBe('10000000')
-    expect(depositCoin?.decimals.toString()).toBe('0')
+    expect(depositCoin?.decimals?.toString()).toBe('0')
   })
 
   it('keeps standard liquidity withdrawals on the native THOR asset path', async () => {
@@ -354,7 +355,7 @@ describe('getCosmosSigningInputs gas limit', () => {
       ticker: 'RUNE',
       secured: false,
     })
-    expect(depositCoin?.decimals.toString()).toBe('8')
+    expect(depositCoin?.decimals?.toString()).toBe('8')
   })
 
   // A limit order carries NO swap payload on the THORChain branch, so the
@@ -501,7 +502,7 @@ describe('getCosmosSigningInputs gas limit', () => {
       secured: true,
     })
     expect(depositCoin?.amount).toBe('200000000')
-    expect(depositCoin?.decimals.toString()).toBe('8')
+    expect(depositCoin?.decimals?.toString()).toBe('8')
   })
 
   it('encodes a secured-asset swap deposit with the contract symbol (token)', async () => {
@@ -554,7 +555,7 @@ describe('getCosmosSigningInputs gas limit', () => {
       ticker: 'USDC',
       secured: true,
     })
-    expect(depositCoin?.decimals.toString()).toBe('8')
+    expect(depositCoin?.decimals?.toString()).toBe('8')
   })
 
   // vultisig/vultisig-windows#4464: a THORChain-native token carries its bank
@@ -634,7 +635,7 @@ describe('getCosmosSigningInputs gas limit', () => {
       secured: false,
     })
     expect(depositCoin?.amount).toBe('100000000')
-    expect(depositCoin?.decimals.toString()).toBe('8')
+    expect(depositCoin?.decimals?.toString()).toBe('8')
   })
 
   // The other side of the same gate: on a secured-asset withdrawal the

@@ -5,6 +5,7 @@ import {
   setupTransport,
 } from '@vultisig/core-chain/chains/near/__tests__/nearRpcTestKit'
 import { buildNearKeysignPayload } from '@vultisig/core-mpc/keysign/tests/helpers/nearKeysignPayload'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { initWasm, type WalletCore } from '@trustwallet/wallet-core'
 import type { PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 import { Buffer } from 'buffer'
@@ -22,9 +23,8 @@ let publicKey: PublicKey
 
 beforeAll(async () => {
   walletCore = await initWasm()
-  publicKey = walletCore.PublicKey.createWithData(
-    Buffer.from(SENDER_PUBLIC_KEY, 'hex'),
-    walletCore.PublicKeyType.ed25519
+  publicKey = shouldBePresent(
+    walletCore.PublicKey.createWithData(Buffer.from(SENDER_PUBLIC_KEY, 'hex'), walletCore.PublicKeyType.ed25519)
   )
 })
 

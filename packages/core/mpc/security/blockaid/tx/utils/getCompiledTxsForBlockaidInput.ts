@@ -3,6 +3,7 @@ import { getChainKind } from '@vultisig/core-chain/ChainKind'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
 import { signatureFormats } from '@vultisig/core-chain/signing/SignatureFormat'
 import { getTwPublicKeyType } from '@vultisig/core-chain/publicKey/tw/getTwPublicKeyType'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { match } from '@vultisig/lib-utils/match'
 import { TW, WalletCore } from '@trustwallet/wallet-core'
 import base58 from 'bs58'
@@ -26,7 +27,10 @@ export const getCompiledTxsForBlockaidInput = async ({ payload, walletCore }: In
   const chainKind = getChainKind(chain)
 
   const publicKeyData = getKeysignTwPublicKey(payload)
-  const publicKey = walletCore.PublicKey.createWithData(publicKeyData, getTwPublicKeyType({ walletCore, chain }))
+  const publicKey = shouldBePresent(
+    walletCore.PublicKey.createWithData(publicKeyData, getTwPublicKeyType({ walletCore, chain })),
+    'public key'
+  )
 
   const coinType = getCoinType({
     chain,
@@ -46,7 +50,7 @@ export const getCompiledTxsForBlockaidInput = async ({ payload, walletCore }: In
         msg: msgHex,
         r: '',
         s: '',
-        der_signature: Buffer.from(privateKey.signAsDER(msg)).toString('hex'),
+        der_signature: Buffer.from(shouldBePresent(privateKey.signAsDER(msg), 'DER signature')).toString('hex'),
       }
       return result
     }, {})
@@ -103,7 +107,7 @@ export const getCompiledTxsForBlockaidInput = async ({ payload, walletCore }: In
         der: () => {
           const privateKey = walletCore.PrivateKey.create()
 
-          signatures.add(Buffer.from(privateKey.signAsDER(msg)))
+          signatures.add(Buffer.from(shouldBePresent(privateKey.signAsDER(msg), 'DER signature')))
           publicKeys.add(privateKey.getPublicKeySecp256k1(true).data())
         },
       })

@@ -1,5 +1,6 @@
 import { Chain } from '@vultisig/core-chain/Chain'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { WalletCore } from '@trustwallet/wallet-core'
 
 type ToTwAddressInput = {
@@ -15,8 +16,8 @@ export const toTwAddress = ({ address, walletCore, chain }: ToTwAddressInput) =>
   })
 
   if (chain === Chain.MayaChain) {
-    return walletCore.AnyAddress.createBech32(address, coinType, 'maya').data()
+    return shouldBePresent(walletCore.AnyAddress.createBech32(address, coinType, 'maya'), 'MayaChain address').data()
   }
 
-  return walletCore.AnyAddress.createWithString(address, coinType).data()
+  return shouldBePresent(walletCore.AnyAddress.createWithString(address, coinType), `${chain} address`).data()
 }
