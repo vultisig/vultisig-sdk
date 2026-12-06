@@ -7,6 +7,7 @@ import { CosmosSpecificSchema } from '@vultisig/core-mpc/types/vultisig/keysign/
 import { CoinSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/coin_pb'
 import { KeysignPayloadSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
 import { SignAminoSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/wasm_execute_contract_payload_pb'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { getCosmosSigningInputs } from './index'
@@ -41,7 +42,9 @@ describe('getCosmosSigningInputs signAmino', () => {
 
   beforeAll(async () => {
     walletCore = await initWasm()
-    const publicKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)).getPublicKeySecp256k1(true)
+    const publicKey = shouldBePresent(
+      walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))
+    ).getPublicKeySecp256k1(true)
     sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.cosmos).description()
     publicKeyHex = Buffer.from(publicKey.data()).toString('hex')
   })

@@ -5,6 +5,7 @@ import { areEqualTonAddresses } from '@vultisig/core-chain/chains/ton/address'
 import { tonConfig } from '@vultisig/core-chain/chains/ton/config'
 import { estimateTonGasless, getTonGaslessConfig, isTonGasJetton } from '@vultisig/core-chain/chains/ton/gasless/api'
 import { resolveTonWalletVersion } from '@vultisig/core-chain/chains/ton/wallet'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { attempt } from '@vultisig/lib-utils/attempt'
 import { extractErrorMsg } from '@vultisig/lib-utils/error/extractErrorMsg'
 import { HttpResponseError } from '@vultisig/lib-utils/fetch/HttpResponseError'
@@ -66,7 +67,10 @@ export const getTonGaslessQuote = async ({
   const publicKeyBytes = getKeysignTwPublicKey(keysignPayload)
   const walletVersion = resolveTonWalletVersion({
     address: coin.address,
-    publicKey: walletCore.PublicKey.createWithData(publicKeyBytes, walletCore.PublicKeyType.ed25519),
+    publicKey: shouldBePresent(
+      walletCore.PublicKey.createWithData(publicKeyBytes, walletCore.PublicKeyType.ed25519),
+      'TON public key'
+    ),
     walletCore,
   })
   if (walletVersion !== 'v5r1') {
