@@ -491,6 +491,11 @@
       "import": "./dist/keysign/send/getSendFeeEstimate.js",
       "default": "./dist/keysign/send/getSendFeeEstimate.js"
     },
+    "./keysign/send/suiAddressBalance": {
+      "types": "./dist/keysign/send/suiAddressBalance.d.ts",
+      "import": "./dist/keysign/send/suiAddressBalance.js",
+      "default": "./dist/keysign/send/suiAddressBalance.js"
+    },
     "./keysign/setupMessage/make": {
       "types": "./dist/keysign/setupMessage/make.d.ts",
       "import": "./dist/keysign/setupMessage/make.js",

@@ -56,23 +56,35 @@ const NON_METHOD_PROPS = new Set<string | symbol>([
   Symbol.asyncIterator,
 ])
 
-const suiClientProxy = new Proxy({} as SuiGraphQLClient, {
-  get(_target, prop) {
-    if (typeof prop === 'symbol' || NON_METHOD_PROPS.has(prop)) {
-      return undefined
-    }
-    return (...args: unknown[]) =>
-      loadClient().then(client => {
-        const fn = (client as unknown as Record<string | symbol, unknown>)[prop]
-        if (typeof fn !== 'function') {
-          throw new Error(
-            `[suiClient RN] property '${String(prop)}' is not a function on @mysten/sui/graphql SuiGraphQLClient`
-          )
+const createLazyProxy = (load: () => Promise<object>, label: string, core?: object): object =>
+  new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (typeof prop === 'symbol' || NON_METHOD_PROPS.has(prop)) {
+          return undefined
         }
-        return (fn as (...a: unknown[]) => unknown).apply(client, args)
-      })
-  },
-})
+        if (prop === 'core' && core) {
+          return core
+        }
+        return (...args: unknown[]) =>
+          load().then(target => {
+            const fn = (target as Record<string | symbol, unknown>)[prop]
+            if (typeof fn !== 'function') {
+              throw new Error(
+                `[suiClient RN] property '${String(prop)}' is not a function on @mysten/sui/graphql ${label}`
+              )
+            }
+            return (fn as (...a: unknown[]) => unknown).apply(target, args)
+          })
+      },
+    }
+  )
+
+// `client.core` (epoch, chain identifier) is a namespace, not a method, so it
+// gets a lazy proxy of its own.
+const suiCoreProxy = createLazyProxy(() => loadClient().then(client => client.core), 'SuiGraphQLClient.core')
+const suiClientProxy = createLazyProxy(loadClient, 'SuiGraphQLClient', suiCoreProxy)
 
 export type { SuiClient }
 
