@@ -4,6 +4,7 @@ import { join } from 'path'
 
 import { initWasm, TW, type WalletCore } from '@trustwallet/wallet-core'
 import { Chain } from '@vultisig/core-chain/Chain'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import Long from 'long'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -103,12 +104,12 @@ describe('Zcash v5 (ZIP-225 / ZIP-244) transparent signing', () => {
   const hashesFor = (txInputData: Uint8Array) => getPreSigningHashes({ walletCore, chain: Chain.Zcash, txInputData })
 
   const signAll = (fixture: Fixture, hashes: Uint8Array[]) => {
-    const privateKey = walletCore.PrivateKey.createWithData(bytes(fixture.privateKey))
-    return hashes.map(hash => privateKey.signAsDER(hash))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(bytes(fixture.privateKey)))
+    return hashes.map(hash => shouldBePresent(privateKey.signAsDER(hash)))
   }
 
   const publicKeyFor = (fixture: Fixture) =>
-    walletCore.PrivateKey.createWithData(bytes(fixture.privateKey)).getPublicKeySecp256k1(true)
+    shouldBePresent(walletCore.PrivateKey.createWithData(bytes(fixture.privateKey))).getPublicKeySecp256k1(true)
 
   const compile = (fixture: Fixture, txInputData: Uint8Array, signatures: Record<string, KeysignSignature>) =>
     TW.Bitcoin.Proto.SigningOutput.decode(

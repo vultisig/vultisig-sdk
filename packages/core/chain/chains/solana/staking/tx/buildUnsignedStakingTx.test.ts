@@ -1,4 +1,5 @@
 import { initWasm, TW, WalletCore } from '@trustwallet/wallet-core'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { Buffer } from 'buffer'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -19,7 +20,7 @@ describe('buildUnsignedStakingTx', () => {
 
   beforeAll(async () => {
     walletCore = await initWasm()
-    const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(7))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(7)))
     const publicKey = privateKey.getPublicKeyEd25519()
     hexPublicKey = walletCore.HexCoding.encode(publicKey.data()).replace(/^0x/, '')
     sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.solana).description()

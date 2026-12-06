@@ -17,6 +17,7 @@ import { resolveTonWalletVersion } from '@vultisig/core-chain/chains/ton/wallet'
 import { buildTonV5R1StateInit } from '@vultisig/core-chain/chains/ton/walletV5R1'
 import { signatureFormats } from '@vultisig/core-chain/signing/SignatureFormat'
 import { assertSignature } from '@vultisig/core-chain/utils/assertSignature'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { TW, WalletCore } from '@trustwallet/wallet-core'
 import { PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 
@@ -268,9 +269,9 @@ const assertTonGaslessWallet = ({ keysignPayload, walletCore }: TonGaslessSignin
   const coin = getKeysignCoin(keysignPayload)
   const walletVersion = resolveTonWalletVersion({
     address: coin.address,
-    publicKey: walletCore.PublicKey.createWithData(
-      getKeysignTwPublicKey(keysignPayload),
-      walletCore.PublicKeyType.ed25519
+    publicKey: shouldBePresent(
+      walletCore.PublicKey.createWithData(getKeysignTwPublicKey(keysignPayload), walletCore.PublicKeyType.ed25519),
+      'TON public key'
     ),
     walletCore,
   })

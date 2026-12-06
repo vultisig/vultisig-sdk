@@ -20,6 +20,7 @@ import {
 } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
 import { SwapKitSwapPayloadSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/swapkit_swap_payload_pb'
 import { THORChainSwapPayloadSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/thorchain_swap_payload_pb'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import {
   SignDirectSchema,
   WasmExecuteContractPayloadSchema,
@@ -203,9 +204,8 @@ const runFrozenTransfer = async ({
 
   const signature = Buffer.from(signEd25519(null, preSigningHash, loadTestPrivateKey()))
 
-  const signerPublicKey = walletCore.PublicKey.createWithData(
-    Buffer.from(TEST_PUBLIC_KEY_HEX, 'hex'),
-    walletCore.PublicKeyType.ed25519
+  const signerPublicKey = shouldBePresent(
+    walletCore.PublicKey.createWithData(Buffer.from(TEST_PUBLIC_KEY_HEX, 'hex'), walletCore.PublicKeyType.ed25519)
   )
 
   const keysignSignature: KeysignSignature = {

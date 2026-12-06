@@ -57,9 +57,12 @@ const assertSignerIsImplicitAccount = ({
 
   assertNearEd25519PublicKeyHex(hexPublicKey)
 
-  const publicKey = walletCore.PublicKey.createWithData(
-    new Uint8Array(Buffer.from(hexPublicKey, 'hex')),
-    walletCore.PublicKeyType.ed25519
+  const publicKey = shouldBePresent(
+    walletCore.PublicKey.createWithData(
+      new Uint8Array(Buffer.from(hexPublicKey, 'hex')),
+      walletCore.PublicKeyType.ed25519
+    ),
+    'NEAR public key'
   )
 
   try {

@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { Chain } from '@vultisig/core-chain/Chain'
 import { TW } from '@trustwallet/wallet-core'
+import Long from 'long'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { UTXOSpecificSchema } from '../../types/vultisig/keysign/v1/blockchain_specific_pb'
@@ -47,11 +48,11 @@ const walletCore = {
 } as never
 
 const planWith = (error: TW.Common.Proto.SigningError, utxos: TW.Bitcoin.Proto.IUnspentTransaction[] = []) => ({
-  plan: TW.Bitcoin.Proto.TransactionPlan.create({ error, fee: 100, utxos }),
+  plan: TW.Bitcoin.Proto.TransactionPlan.create({ error, fee: Long.fromNumber(100), utxos }),
 })
 
 const selectedUtxo = TW.Bitcoin.Proto.UnspentTransaction.create({
-  amount: 1_000,
+  amount: Long.fromNumber(1_000),
   outPoint: TW.Bitcoin.Proto.OutPoint.create({
     hash: new Uint8Array(32),
     index: 0,

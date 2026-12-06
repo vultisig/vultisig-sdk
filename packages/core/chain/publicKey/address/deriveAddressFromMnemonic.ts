@@ -3,6 +3,7 @@ import { Chain } from '@vultisig/core-chain/Chain'
 import { TonWalletVersion } from '@vultisig/core-chain/chains/ton/wallet'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
 import { getSignatureAlgorithm } from '@vultisig/core-chain/signing/SignatureAlgorithm'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { match } from '@vultisig/lib-utils/match'
 
 import { getChainAddress } from './getChainAddress'
@@ -15,9 +16,9 @@ type GetChainPublicKeyHexInput = {
 
 // Only uses the HDWallet and PrivateKey calls React Native's WalletCore bridge implements.
 const getChainPublicKeyHex = ({ chain, mnemonic, walletCore }: GetChainPublicKeyHexInput): string => {
-  const hdWallet = walletCore.HDWallet.createWithMnemonic(mnemonic, '')
+  const hdWallet = shouldBePresent(walletCore.HDWallet.createWithMnemonic(mnemonic, ''), 'HDWallet')
   try {
-    const privateKey = hdWallet.getKeyForCoin(getCoinType({ chain, walletCore }))
+    const privateKey = shouldBePresent(hdWallet.getKeyForCoin(getCoinType({ chain, walletCore })), 'private key')
     try {
       const publicKey = match(getSignatureAlgorithm(chain), {
         ecdsa: () => privateKey.getPublicKeySecp256k1(true),
