@@ -165,13 +165,24 @@ export const planSuiAddressBalanceSend = ({
   return { coinInputs: [], withdrawAmount, gasCoinAmount, gasPayment }
 }
 
-const getSimulatedGasBudget = (simulation: SuiTransactionResultLike): bigint => {
+// gRPC reports "InsufficientGas", GraphQL "Insufficient Gas."
+const suiInsufficientGasMessage = /^Insufficient ?Gas\.?$/
+
+type SimulatedGasBudget = { budget: bigint; underBudgeted: boolean }
+
+const getSimulatedGasBudget = (simulation: SuiTransactionResultLike, simulatedBudget: bigint): SimulatedGasBudget => {
+  const transaction = getSuiResultTransaction(simulation)
   if (!isSuiExecutionSuccess(simulation)) {
+    const gasUsed = transaction?.effects?.gasUsed
+    const isInsufficientGas = suiInsufficientGasMessage.test(transaction?.status?.error?.message ?? '')
+    const raisedBudget = gasUsed && isInsufficientGas ? getSuiSimulatedGasBudget(gasUsed) : 0n
+    if (raisedBudget > simulatedBudget) return { budget: raisedBudget, underBudgeted: true }
     throw new Error(`Sui address-balance send failed simulation: ${describeSuiExecutionFailure(simulation)}`)
   }
-  return getSuiSimulatedGasBudget(
-    shouldBePresent(getSuiResultTransaction(simulation)?.effects?.gasUsed, 'Sui simulated gas usage')
-  )
+  return {
+    budget: getSuiSimulatedGasBudget(shouldBePresent(transaction?.effects?.gasUsed, 'Sui simulated gas usage')),
+    underBudgeted: false,
+  }
 }
 
 const randomU32 = (): number => {
@@ -292,7 +303,7 @@ export const getSuiAddressBalanceSendSignData = async (
     return { bytes, plan, effectiveAmount }
   }
 
-  const simulateForBudget = async (txBytes: Uint8Array): Promise<bigint> => {
+  const simulateForBudget = async (txBytes: Uint8Array, simulatedBudget: bigint): Promise<SimulatedGasBudget> => {
     const simulation = await attempt(() =>
       client.simulateTransaction({
         transaction: txBytes,
@@ -303,11 +314,12 @@ export const getSuiAddressBalanceSendSignData = async (
       if (!isTransportError(simulation.error)) {
         throw simulation.error
       }
-      return getSuiSimulatedGasBudget({
-        computationCost: suiGasBudget.toString(),
-      })
+      return {
+        budget: getSuiSimulatedGasBudget({ computationCost: suiGasBudget.toString() }),
+        underBudgeted: false,
+      }
     }
-    return getSimulatedGasBudget(simulation.data)
+    return getSimulatedGasBudget(simulation.data, simulatedBudget)
   }
 
   const maxSimulationRounds = 3
@@ -315,12 +327,13 @@ export const getSuiAddressBalanceSendSignData = async (
   let simulated = await buildForBudget(currentBudget)
 
   for (let round = 0; round < maxSimulationRounds; round += 1) {
-    const nextBudget = await simulateForBudget(simulated.bytes)
+    const { budget: nextBudget, underBudgeted } = await simulateForBudget(simulated.bytes, currentBudget)
     const candidate = await buildForBudget(nextBudget)
     const shapeChanged = fundingShapeKey(candidate.plan) !== fundingShapeKey(simulated.plan)
     simulated = candidate
     currentBudget = nextBudget
-    if (!shapeChanged) {
+    // A budget raised after an out-of-gas run is unproven until it simulates cleanly.
+    if (!shapeChanged && !underBudgeted) {
       return {
         signData: {
           case: 'signSui',

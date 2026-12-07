@@ -523,6 +523,30 @@ describe('getSuiAddressBalanceSendSignData', () => {
     expect(Transaction.from(fromBase64(unsignedTxMsg(result))).getData().gasData.budget).toBe('3335000')
   })
 
+  it('raises an out-of-gas draft budget and signs only after the raised budget simulates cleanly', async () => {
+    holdWallet({ [suiType]: { coins: [], addressBalance: 10n * gasBudget } })
+    client.simulateTransaction
+      .mockResolvedValueOnce({
+        $kind: 'FailedTransaction',
+        FailedTransaction: {
+          status: { success: false, error: { message: 'InsufficientGas' } },
+          effects: { gasUsed: { computationCost: '3000000', storageCost: '0', storageRebate: '0' } },
+        },
+      })
+      .mockResolvedValueOnce({
+        ...goldenSimulation,
+        Transaction: {
+          ...goldenSimulation.Transaction,
+          effects: { gasUsed: { computationCost: '3200000', storageCost: '0', storageRebate: '0' } },
+        },
+      })
+
+    const result = await getSuiAddressBalanceSendSignData(sendPayload({ amount: '1000' }))
+
+    expect(client.simulateTransaction).toHaveBeenCalledTimes(2)
+    expect(Transaction.from(fromBase64(unsignedTxMsg(result))).getData().gasData.budget).toBe('3680000')
+  })
+
   it('rejects a transfer the chain refuses in simulation', async () => {
     holdWallet({ [suiType]: { coins: [], addressBalance: 10n * gasBudget } })
     client.simulateTransaction.mockResolvedValue({
