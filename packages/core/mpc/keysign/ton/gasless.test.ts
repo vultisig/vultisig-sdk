@@ -19,6 +19,7 @@ import {
 import { getTonV5R1Address } from '@vultisig/core-chain/chains/ton/walletV5R1'
 import { decodeSigningOutput } from '@vultisig/core-chain/tw/signingOutput'
 import { getTxHash } from '@vultisig/core-chain/tx/hash'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { initWasm, WalletCore } from '@trustwallet/wallet-core'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -56,7 +57,7 @@ let w5Address: string
 
 beforeAll(async () => {
   walletCore = await initWasm()
-  const privateKey = walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex'))
+  const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex')))
   const publicKey = privateKey.getPublicKeyEd25519().data()
   publicKeyHex = Buffer.from(publicKey).toString('hex')
   w5Address = getTonV5R1Address({ publicKey }).toString({
@@ -401,7 +402,9 @@ describe('getTonGaslessPreSigningHashes', () => {
   it("refuses the key's V4R2 account: only W5 takes a relayed request", () => {
     const v4r2 = walletCore.CoinTypeExt.deriveAddressFromPublicKey(
       walletCore.CoinType.ton,
-      walletCore.PublicKey.createWithData(Buffer.from(publicKeyHex, 'hex'), walletCore.PublicKeyType.ed25519)
+      shouldBePresent(
+        walletCore.PublicKey.createWithData(Buffer.from(publicKeyHex, 'hex'), walletCore.PublicKeyType.ed25519)
+      )
     )
 
     expect(() =>
@@ -428,15 +431,17 @@ describe('getTonGaslessPreSigningHashes', () => {
 })
 
 const signHash = (hash: Uint8Array) => {
-  const privateKey = walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex'))
-  const signature = privateKey.sign(hash, walletCore.Curve.ed25519)
+  const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex')))
+  const signature = shouldBePresent(privateKey.sign(hash, walletCore.Curve.ed25519))
   const hex = Buffer.from(signature).toString('hex')
 
   return { msg: Buffer.from(hash).toString('hex'), r: hex.slice(0, 64), s: hex.slice(64), der_signature: '' }
 }
 
 const publicKey = () =>
-  walletCore.PublicKey.createWithData(Buffer.from(publicKeyHex, 'hex'), walletCore.PublicKeyType.ed25519)
+  shouldBePresent(
+    walletCore.PublicKey.createWithData(Buffer.from(publicKeyHex, 'hex'), walletCore.PublicKeyType.ed25519)
+  )
 
 describe('compileTonGaslessTx', () => {
   it('assembles the relay envelope with the signature at the tail and keys the output on the body hash', () => {

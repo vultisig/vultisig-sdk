@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 
 import { create } from '@bufbuild/protobuf'
 import { Chain } from '@vultisig/core-chain/Chain'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { initWasm, type WalletCore } from '@trustwallet/wallet-core'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -108,9 +109,13 @@ describe('WalletCore cross-encoder signing hashes', () => {
   }
 
   const expectRippleFixture = async (fixture: RippleFixture, transactionType = TransactionType.UNSPECIFIED) => {
-    const senderPrivateKey = walletCore.PrivateKey.createWithData(Buffer.from(fixture.senderPrivateKeyHex, 'hex'))
+    const senderPrivateKey = shouldBePresent(
+      walletCore.PrivateKey.createWithData(Buffer.from(fixture.senderPrivateKeyHex, 'hex'))
+    )
     const senderPublicKey = senderPrivateKey.getPublicKeySecp256k1(true)
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(Buffer.from(fixture.recipientPrivateKeyHex, 'hex'))
+    const recipientPrivateKey = shouldBePresent(
+      walletCore.PrivateKey.createWithData(Buffer.from(fixture.recipientPrivateKeyHex, 'hex'))
+    )
     const recipientPublicKey = recipientPrivateKey.getPublicKeySecp256k1(true)
 
     expect(hex(senderPublicKey.data())).toBe(fixture.senderPublicKeyHex)

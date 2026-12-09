@@ -1,6 +1,7 @@
 import type { WalletCore } from '@trustwallet/wallet-core'
 import { Chain } from '@vultisig/core-chain/Chain'
 import { deriveAddress } from '@vultisig/core-chain/publicKey/address/deriveAddress'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import BIP32Factory from 'bip32'
 import * as ecc from 'tiny-secp256k1'
 
@@ -144,10 +145,13 @@ const derivePrivateKeyHexFromMnemonic = (
 ): StationTerraKeyMaterialSeedFields => {
   const { account, index, coinType } = normalizeDerivationOptions(source)
   const derivePath = getStationTerraDerivationPath({ account, index, coinType })
-  const hdWallet = walletCore.HDWallet.createWithMnemonic(source.mnemonic.trim(), '')
+  const hdWallet = shouldBePresent(walletCore.HDWallet.createWithMnemonic(source.mnemonic.trim(), ''), 'HDWallet')
 
   try {
-    const privateKey = hdWallet.getKey(walletCoreCoinTypeForStationTerra(walletCore, coinType), derivePath)
+    const privateKey = shouldBePresent(
+      hdWallet.getKey(walletCoreCoinTypeForStationTerra(walletCore, coinType), derivePath),
+      'Station Terra private key'
+    )
 
     try {
       return {
@@ -167,7 +171,10 @@ const derivePrivateKeyHexFromMnemonic = (
 
 const derivePublicDataFromPrivateKey = (privateKeyHex: string, walletCore: WalletCore) => {
   const normalizedPrivateKeyHex = validateStationPrivateKeyHex(privateKeyHex)
-  const privateKey = walletCore.PrivateKey.createWithData(Buffer.from(normalizedPrivateKeyHex, 'hex'))
+  const privateKey = shouldBePresent(
+    walletCore.PrivateKey.createWithData(Buffer.from(normalizedPrivateKeyHex, 'hex')),
+    'Station Terra private key'
+  )
 
   try {
     const publicKey = privateKey.getPublicKeySecp256k1(true)

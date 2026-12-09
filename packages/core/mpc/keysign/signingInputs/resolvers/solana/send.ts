@@ -1,5 +1,6 @@
 import { solanaConfig } from '@vultisig/core-chain/chains/solana/solanaConfig'
 import { KeysignPayload } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { assertBoundedInt } from '@vultisig/lib-utils/bigint/assertBoundedInt'
 import { parseNonNegativeBigInt } from '@vultisig/lib-utils/bigint/parseNonNegativeBigInt'
 import { maxBigInt } from '@vultisig/lib-utils/math/maxBigInt'
@@ -68,7 +69,10 @@ export const getSolanaSendSigningInput = ({
     }
 
     if (!toTokenAssociatedAddress) {
-      const receiverSolanaAddress = walletCore.SolanaAddress.createWithString(recipient)
+      const receiverSolanaAddress = shouldBePresent(
+        walletCore.SolanaAddress.createWithString(recipient),
+        'receiver Solana address'
+      )
 
       const recipientTokenAddress = programId
         ? receiverSolanaAddress.token2022Address(coin.id)

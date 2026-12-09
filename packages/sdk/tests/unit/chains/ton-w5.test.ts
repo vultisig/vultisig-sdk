@@ -89,8 +89,10 @@ const expectWalletCoreParity = (result: TonWalletCoreBackedTxBuilderResult) => {
  * must match too.
  */
 const expectByteIdenticalSignedMessage = (result: TonWalletCoreBackedTxBuilderResult) => {
-  const privateKey = walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex'))
-  const signature = privateKey.sign(Buffer.from(result.signingHashHex, 'hex'), walletCore.Curve.ed25519)
+  const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex')))
+  const signature = shouldBePresent(
+    privateKey.sign(Buffer.from(result.signingHashHex, 'hex'), walletCore.Curve.ed25519)
+  )
   const ours = result.finalize(bytesToHex(signature)).signedBocBase64
 
   const input = TW.TheOpenNetwork.Proto.SigningInput.decode(result.walletCoreTxInputData)
@@ -111,19 +113,25 @@ const expectByteIdenticalSignedMessage = (result: TonWalletCoreBackedTxBuilderRe
 
 const throwawayPublicKeyHex = () =>
   bytesToHex(
-    walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex')).getPublicKeyEd25519().data()
+    shouldBePresent(walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex')))
+      .getPublicKeyEd25519()
+      .data()
   )
 
 describe('W5 wallet view', () => {
   it('uses the published W5R1 code and the mainnet wallet id WalletCore hardcodes', () => {
     const wallet = buildV5R1Wallet({ publicKeyEd25519: Buffer.from(native.publicKeyEd25519Hex, 'hex') })
-    const stateInit = walletCore.TONWallet.buildV5R1StateInit(
-      walletCore.PublicKey.createWithData(
-        Buffer.from(native.publicKeyEd25519Hex, 'hex'),
-        walletCore.PublicKeyType.ed25519
-      ),
-      0,
-      TON_V5R1_WALLET_ID
+    const stateInit = shouldBePresent(
+      walletCore.TONWallet.buildV5R1StateInit(
+        shouldBePresent(
+          walletCore.PublicKey.createWithData(
+            Buffer.from(native.publicKeyEd25519Hex, 'hex'),
+            walletCore.PublicKeyType.ed25519
+          )
+        ),
+        0,
+        TON_V5R1_WALLET_ID
+      )
     )
     const [theirs] = Cell.fromBoc(Buffer.from(stateInit, 'base64'))
 
@@ -293,9 +301,11 @@ describe('W5 prebuilt signing payload', () => {
       includeStateInit: true,
     })
     const signature = bytesToHex(
-      walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex')).sign(
-        Buffer.from(reference.signingHashHex, 'hex'),
-        walletCore.Curve.ed25519
+      shouldBePresent(
+        shouldBePresent(walletCore.PrivateKey.createWithData(Buffer.from(throwawayPrivateKeyHex, 'hex'))).sign(
+          Buffer.from(reference.signingHashHex, 'hex'),
+          walletCore.Curve.ed25519
+        )
       )
     )
 

@@ -1,4 +1,5 @@
 import { initWasm, WalletCore } from '@trustwallet/wallet-core'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import {
@@ -30,7 +31,7 @@ beforeAll(async () => {
 })
 
 const publicKeyOf = (hex: string) =>
-  walletCore.PublicKey.createWithData(Buffer.from(hex, 'hex'), walletCore.PublicKeyType.ed25519)
+  shouldBePresent(walletCore.PublicKey.createWithData(Buffer.from(hex, 'hex'), walletCore.PublicKeyType.ed25519))
 
 describe('deriveTonAddress', () => {
   it.each(keys)('derives a different account for each contract from key $hex', ({ hex, v4r2, v5r1 }) => {
