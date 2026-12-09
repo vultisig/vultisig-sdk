@@ -10,6 +10,7 @@
 
 import { WalletCore } from '@trustwallet/wallet-core'
 import { assertSafeDestination } from '@vultisig/core-chain/security/dangerousAddresses'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 
 import { compactEncode, concatBytes, encodeMortalEra, hexToBytes } from './scale'
 
@@ -55,7 +56,7 @@ const buildCallData = (toAddress: string, amount: bigint, allowDeath: boolean, w
   if (!walletCore.AnyAddress.isValidSS58(toAddress, coinType, 42)) {
     throw new Error('Invalid Bittensor destination: expected an SS58-42 AccountId32 address')
   }
-  const address = walletCore.AnyAddress.createSS58(toAddress, coinType, 42)
+  const address = shouldBePresent(walletCore.AnyAddress.createSS58(toAddress, coinType, 42), 'Bittensor SS58 address')
   let destPubkey: Uint8Array
   try {
     destPubkey = new Uint8Array(address.data())

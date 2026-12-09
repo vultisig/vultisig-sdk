@@ -47,13 +47,17 @@ const concat = (parts: Uint8Array[]) => {
 // golden suite: spending key repeated + constant chain-code bytes.
 const cardanoPublicKeyFromEd25519 = (walletCore: WalletCore, keyByte: number, chainCodeByte: number) => {
   const spendingKey = new Uint8Array(
-    walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(keyByte)).getPublicKeyEd25519().data()
+    shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(keyByte)))
+      .getPublicKeyEd25519()
+      .data()
   )
   const chainCode = new Uint8Array(32).fill(chainCodeByte)
 
-  return walletCore.PublicKey.createWithData(
-    concat([spendingKey, spendingKey, chainCode, chainCode]),
-    walletCore.PublicKeyType.ed25519Cardano
+  return shouldBePresent(
+    walletCore.PublicKey.createWithData(
+      concat([spendingKey, spendingKey, chainCode, chainCode]),
+      walletCore.PublicKeyType.ed25519Cardano
+    )
   )
 }
 
