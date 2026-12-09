@@ -179,12 +179,12 @@ The SDK supports two types of vaults:
 
 ### Supported Chains
 
-The SDK supports 36 blockchains across multiple ecosystems:
+The SDK supports 38 blockchains across multiple ecosystems:
 
 - **EVM (13)**: Ethereum, Polygon, BSC, Arbitrum, Optimism, Base, Avalanche, Cronos, ZkSync, Hyperliquid, Mantle, Sei, Robinhood
 - **UTXO (6)**: Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Dash, Zcash
-- **Cosmos (10)**: Cosmos Hub, THORChain, MayaChain, Osmosis, Dydx, Kujira, Terra, Terra Classic, Noble, Akash
-- **Other (7)**: Solana, Polkadot, Sui, TON, Ripple, Tron, Cardano
+- **Cosmos (9)**: Cosmos Hub, THORChain, MayaChain, Osmosis, Dydx, Terra, Terra Classic, Noble, Akash
+- **Other (10)**: Solana, Polkadot, Bittensor, Sui, TON, Ripple, Tron, Cardano, NEAR, QBTC (testnet)
 
 See the [Quick Reference](#supported-chains) section for the complete list.
 
@@ -1422,7 +1422,7 @@ try {
 
 ### Cosmos Signing (SignAmino & SignDirect)
 
-For Cosmos SDK chains (Cosmos, Osmosis, THORChain, MayaChain, Dydx, Kujira, etc.), the SDK provides two signing methods that give you full control over transaction construction:
+For Cosmos SDK chains (Cosmos, Osmosis, THORChain, MayaChain, Dydx, Terra, etc.), the SDK provides two signing methods that give you full control over transaction construction:
 
 - **SignAmino**: Legacy JSON/Amino format, widely supported
 - **SignDirect**: Modern Protobuf format, more efficient
@@ -1538,7 +1538,6 @@ const signature = await vault.sign(payload)
 | THORChain    | thorchain-1    | rune         |
 | MayaChain    | mayachain-1    | cacao        |
 | Dydx         | dydx-mainnet-1 | adydx        |
-| Kujira       | kaiyo-1        | ukuji        |
 | Terra        | phoenix-1      | uluna        |
 | TerraClassic | columbus-5     | uluna        |
 | Noble        | noble-1        | uusdc        |
@@ -2919,38 +2918,38 @@ enum Chain {
   // EVM Chains (13)
   Ethereum = 'Ethereum',
   Polygon = 'Polygon',
-  BinanceSmartChain = 'BSC',
+  BSC = 'BSC',
   Arbitrum = 'Arbitrum',
   Optimism = 'Optimism',
   Base = 'Base',
   Avalanche = 'Avalanche',
   CronosChain = 'CronosChain',
-  ZkSync = 'ZkSync',
+  Zksync = 'Zksync',
   Hyperliquid = 'Hyperliquid',
   Mantle = 'Mantle',
   Sei = 'Sei',
+  Robinhood = 'Robinhood',
 
   // UTXO Chains (6)
   Bitcoin = 'Bitcoin',
-  BitcoinCash = 'BitcoinCash',
+  BitcoinCash = 'Bitcoin-Cash',
   Litecoin = 'Litecoin',
   Dogecoin = 'Dogecoin',
   Dash = 'Dash',
   Zcash = 'Zcash',
 
-  // Cosmos Chains (10)
+  // Cosmos Chains (9)
   THORChain = 'THORChain',
   MayaChain = 'MayaChain',
   Cosmos = 'Cosmos',
   Osmosis = 'Osmosis',
   Dydx = 'Dydx',
-  Kujira = 'Kujira',
   TerraClassic = 'TerraClassic',
   Terra = 'Terra',
   Noble = 'Noble',
   Akash = 'Akash',
 
-  // Other Chains (7)
+  // Other Chains (10)
   Solana = 'Solana',
   Polkadot = 'Polkadot',
   Sui = 'Sui',
@@ -2958,6 +2957,9 @@ enum Chain {
   Ripple = 'Ripple',
   Tron = 'Tron',
   Cardano = 'Cardano',
+  Bittensor = 'Bittensor',
+  Near = 'Near',
+  QBTC = 'QBTC',
 }
 ```
 
