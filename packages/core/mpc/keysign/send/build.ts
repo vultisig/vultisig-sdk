@@ -24,10 +24,12 @@ import { PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 
 import { getBlockchainSpecificValue } from '../chainSpecific/KeysignChainSpecific'
 import { BuildKeysignPayloadError } from '../error'
+import { isSameSuiCoinType, suiNativeCoinType } from '../suiCoinSelection'
 import { getKeysignAmount } from '../utils/getKeysignAmount'
 import { validateDestinationTag } from '../utils/rippleDestinationTag'
 import { assertBittensorDestinationStaysAlive } from './assertBittensorDestinationStaysAlive'
 import { getCosmosWasmTokenTransferPayload } from './cosmosWasm'
+import { getSuiAddressBalanceSendSignData } from './suiAddressBalance'
 
 export type BuildSendKeysignPayloadInput = {
   coin: AccountCoin
@@ -103,6 +105,52 @@ const assertTonMemoFits = ({ coin, keysignPayload }: AssertTonMemoFitsInput): vo
   }
 }
 
+type GetSendSignDataInput = {
+  coin: AccountCoin
+  keysignPayload: KeysignPayload
+  sendMaxAmount?: boolean
+  skipCoinOnlyCheck?: boolean
+}
+
+/**
+ * Applies pre-built `signData` for a Sui transfer that only SIP-58 address
+ * balances can fund, updating `toAmount` when `sendMaxAmount` reserves gas.
+ */
+const applySendSignData = async ({
+  coin,
+  keysignPayload,
+  sendMaxAmount,
+  skipCoinOnlyCheck,
+}: GetSendSignDataInput): Promise<boolean> => {
+  if (coin.chain !== Chain.Sui) return false
+
+  const resolved = await getSuiAddressBalanceSendSignData(keysignPayload, {
+    sendMaxAmount,
+    skipCoinOnlyCheck,
+  })
+  if (!resolved) return false
+
+  keysignPayload.signData = resolved.signData
+  keysignPayload.toAmount = resolved.amount.toString()
+  return true
+}
+
+type AssertPrebuiltAmountKeptInput = {
+  keysignPayload: KeysignPayload
+  builtAmount: string
+}
+
+/**
+ * Rejects an amount refinement that a pre-built Sui PTB does not carry: the
+ * bytes already encode the amount, so clamping only `toAmount` would sign one
+ * amount and show another.
+ */
+const assertPrebuiltAmountKept = ({ keysignPayload, builtAmount }: AssertPrebuiltAmountKeptInput): void => {
+  if (keysignPayload.signData.case === 'signSui' && keysignPayload.toAmount !== builtAmount) {
+    throw new BuildKeysignPayloadError('not-enough-funds')
+  }
+}
+
 export const buildSendKeysignPayload = async ({
   coin,
   receiver,
@@ -163,7 +211,11 @@ export const buildSendKeysignPayload = async ({
         throw new Error('XRP issued-currency Payment amount must be positive')
       }
 
-      return getSignableIssuedCurrencyAmount({ ...parseRippleTokenId(tokenId), amount, decimals: coin.decimals })
+      return getSignableIssuedCurrencyAmount({
+        ...parseRippleTokenId(tokenId),
+        amount,
+        decimals: coin.decimals,
+      })
     })
 
     if ('error' in signable) {
@@ -206,36 +258,79 @@ export const buildSendKeysignPayload = async ({
       : undefined,
   })
 
-  keysignPayload.blockchainSpecific = cosmosWasmTokenTransferPayload
-    ? await getChainSpecific({
-        keysignPayload,
-        walletCore,
-        transactionType: TransactionType.GENERIC_CONTRACT,
-        destinationTag: effectiveDestinationTag,
-        sendMaxAmount,
-        allowDeath,
-      })
-    : await getChainSpecific({
-        keysignPayload,
-        feeSettings,
-        walletCore,
-        destinationTag: effectiveDestinationTag,
-        sendMaxAmount,
-        allowDeath,
-        ...(coin.chain === Chain.Ripple ? { transactionType: TransactionType.RIPPLE_PAYMENT } : {}),
-        ...(coin.chain === Chain.Ton && tonGasless ? { gasless: true } : {}),
-      })
+  await applySendSignData({ coin, keysignPayload, sendMaxAmount })
+
+  const resolveChainSpecific = () =>
+    cosmosWasmTokenTransferPayload
+      ? getChainSpecific({
+          keysignPayload,
+          walletCore,
+          transactionType: TransactionType.GENERIC_CONTRACT,
+          destinationTag: effectiveDestinationTag,
+          sendMaxAmount,
+          allowDeath,
+        })
+      : getChainSpecific({
+          keysignPayload,
+          feeSettings,
+          walletCore,
+          destinationTag: effectiveDestinationTag,
+          sendMaxAmount,
+          allowDeath,
+          ...(coin.chain === Chain.Ripple ? { transactionType: TransactionType.RIPPLE_PAYMENT } : {}),
+          ...(coin.chain === Chain.Ton && tonGasless ? { gasless: true } : {}),
+        })
+
+  const retrySuiAddressBalance = () =>
+    applySendSignData({ coin, keysignPayload, sendMaxAmount, skipCoinOnlyCheck: true })
+
+  let needsSuiRetry = false
+  try {
+    keysignPayload.blockchainSpecific = await resolveChainSpecific()
+    // For a Sui token send, legacy coin selection does not throw if refined gas
+    // outgrew every owned SUI gas coin; check coverage before proceeding.
+    if (
+      coin.chain === Chain.Sui &&
+      keysignPayload.signData.case !== 'signSui' &&
+      coin.id &&
+      !isSameSuiCoinType(coin.id, suiNativeCoinType) &&
+      keysignPayload.blockchainSpecific.case === 'suicheSpecific'
+    ) {
+      const { coins, gasBudget } = keysignPayload.blockchainSpecific.value
+      const refinedBudget = gasBudget ? BigInt(gasBudget) : 0n
+      needsSuiRetry =
+        refinedBudget > 0n &&
+        !coins.some(c => isSameSuiCoinType(c.coinType, suiNativeCoinType) && BigInt(c.balance) >= refinedBudget)
+    }
+  } catch (error) {
+    const isSuiCoinShortfall =
+      coin.chain === Chain.Sui &&
+      keysignPayload.signData.case !== 'signSui' &&
+      error instanceof Error &&
+      /Insufficient Sui coin balance|Insufficient SUI balance|No single Sui gas coin/i.test(error.message)
+    if (!isSuiCoinShortfall || !(await retrySuiAddressBalance())) {
+      throw error
+    }
+    keysignPayload.blockchainSpecific = await resolveChainSpecific()
+  }
+
+  if (needsSuiRetry && (await retrySuiAddressBalance())) {
+    keysignPayload.blockchainSpecific = await resolveChainSpecific()
+  }
 
   const balance = await getCoinBalance(coin)
 
   // Refinement reads the payload (balance, fee, UTXOs), never the WalletCore
   // key, so it runs on the `hexPublicKeyOverride` path too (#1390). Skipping it
   // there left a MAX send signing a stale `balance - fee` the chain rejects.
+  const builtAmount = keysignPayload.toAmount
   keysignPayload = await refineKeysignAmount({
     keysignPayload,
     walletCore,
     balance,
   })
+
+  assertPrebuiltAmountKept({ keysignPayload, builtAmount })
 
   if (isChainOfKind(coin.chain, 'utxo')) {
     keysignPayload = await refineKeysignUtxo({

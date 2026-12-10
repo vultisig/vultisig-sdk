@@ -71,4 +71,12 @@ describe('RN solanaClient / suiClient lazy Proxy — thenable hazard guards', ()
     const sui = getSuiClient() as unknown as Record<string, unknown>
     expect(typeof sui.getBalance).toBe('function')
   })
+
+  it('suiClient exposes the core namespace as a lazy, non-thenable proxy of callables', async () => {
+    const { core } = getSuiClient() as unknown as { core: Record<string, unknown> }
+    expect(typeof core.getChainIdentifier).toBe('function')
+    expect(typeof core.getCurrentSystemState).toBe('function')
+    expect(core.then).toBeUndefined()
+    expect(await Promise.resolve(core)).toBe(core)
+  })
 })

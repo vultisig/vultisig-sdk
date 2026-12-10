@@ -30,6 +30,7 @@ const smallestNearTransfer = 1n
 const toFeeQuoteInput = (input: BuildSendKeysignPayloadInput): BuildSendKeysignPayloadInput => {
   if (isTonGaslessJetton(input)) return { ...input, amount: smallestJettonTransfer, sendMaxAmount: false }
   if (input.coin.chain === Chain.Near) return { ...input, amount: smallestNearTransfer, sendMaxAmount: false }
+  if (input.coin.chain === Chain.Sui && isFeeCoin(input.coin)) return { ...input, sendMaxAmount: true }
   return input
 }
 
