@@ -218,24 +218,39 @@ export const getSuiAddressBalanceSendSignData = async (
   const sendMaxAmount = Boolean(options?.sendMaxAmount)
   const client = getSuiClient()
 
-  const [suiBalance, tokenBalance] = await Promise.all([
-    client.getBalance({ owner, coinType: suiNativeCoinType }),
-    tokenCoinType ? client.getBalance({ owner, coinType: tokenCoinType }) : undefined,
-  ])
+  const listCoins = () =>
+    Promise.all([
+      listAllSuiCoins({ client, owner, coinType: suiNativeCoinType }),
+      tokenCoinType ? listAllSuiCoins({ client, owner, coinType: tokenCoinType }) : [],
+    ])
+
+  const isCoveredByCoins = (suiCoins: readonly SuiCoinObject[], tokenCoins: readonly SuiCoinObject[]) =>
+    tokenCoinType
+      ? coversWithCoins(tokenCoins, requestedAmount) && findSuiGasCoin(suiCoins, suiGasBudget) !== undefined
+      : coversWithCoins(suiCoins, requestedAmount + suiGasBudget)
+
+  const balanceProbe = await attempt(() =>
+    Promise.all([
+      client.getBalance({ owner, coinType: suiNativeCoinType }),
+      tokenCoinType ? client.getBalance({ owner, coinType: tokenCoinType }) : undefined,
+    ])
+  )
+  if ('error' in balanceProbe) {
+    if (!options?.skipCoinOnlyCheck) {
+      const [suiCoins, tokenCoins] = await listCoins()
+      if (isCoveredByCoins(suiCoins, tokenCoins)) return undefined
+    }
+    throw balanceProbe.error
+  }
+  const [suiBalance, tokenBalance] = balanceProbe.data
   const suiAddressBalance = BigInt(suiBalance.balance.addressBalance ?? 0)
   const tokenAddressBalance = BigInt(tokenBalance?.balance.addressBalance ?? 0)
   if (suiAddressBalance === 0n && tokenAddressBalance === 0n) return undefined
 
-  const [suiCoins, tokenCoins] = await Promise.all([
-    listAllSuiCoins({ client, owner, coinType: suiNativeCoinType }),
-    tokenCoinType ? listAllSuiCoins({ client, owner, coinType: tokenCoinType }) : [],
-  ])
+  const [suiCoins, tokenCoins] = await listCoins()
 
-  if (!options?.skipCoinOnlyCheck) {
-    const coveredByCoins = tokenCoinType
-      ? coversWithCoins(tokenCoins, requestedAmount) && findSuiGasCoin(suiCoins, suiGasBudget) !== undefined
-      : coversWithCoins(suiCoins, requestedAmount + suiGasBudget)
-    if (coveredByCoins) return undefined
+  if (!options?.skipCoinOnlyCheck && isCoveredByCoins(suiCoins, tokenCoins)) {
+    return undefined
   }
 
   if (keysignPayload.memo) {
@@ -315,12 +330,24 @@ export const getSuiAddressBalanceSendSignData = async (
         throw simulation.error
       }
       return {
-        budget: getSuiSimulatedGasBudget({ computationCost: suiGasBudget.toString() }),
+        budget: getSuiSimulatedGasBudget({
+          computationCost: suiGasBudget.toString(),
+        }),
         underBudgeted: false,
       }
     }
     return getSimulatedGasBudget(simulation.data, simulatedBudget)
   }
+
+  const toResult = (draft: Awaited<ReturnType<typeof buildForBudget>>): SuiAddressBalanceSendResult => ({
+    signData: {
+      case: 'signSui',
+      value: create(SignSuiSchema, {
+        unsignedTxMsg: toBase64(draft.bytes),
+      }),
+    },
+    amount: draft.effectiveAmount,
+  })
 
   const maxSimulationRounds = 3
   let currentBudget = computeDraftBudget()
@@ -328,21 +355,26 @@ export const getSuiAddressBalanceSendSignData = async (
 
   for (let round = 0; round < maxSimulationRounds; round += 1) {
     const { budget: nextBudget, underBudgeted } = await simulateForBudget(simulated.bytes, currentBudget)
-    const candidate = await buildForBudget(nextBudget)
+    let candidate: Awaited<ReturnType<typeof buildForBudget>>
+    try {
+      candidate = await buildForBudget(nextBudget)
+    } catch (error) {
+      if (
+        !underBudgeted &&
+        nextBudget > currentBudget &&
+        error instanceof BuildKeysignPayloadError &&
+        error.type === 'not-enough-funds'
+      ) {
+        return toResult(simulated)
+      }
+      throw error
+    }
     const shapeChanged = fundingShapeKey(candidate.plan) !== fundingShapeKey(simulated.plan)
     simulated = candidate
     currentBudget = nextBudget
     // A budget raised after an out-of-gas run is unproven until it simulates cleanly.
     if (!shapeChanged && !underBudgeted) {
-      return {
-        signData: {
-          case: 'signSui',
-          value: create(SignSuiSchema, {
-            unsignedTxMsg: toBase64(simulated.bytes),
-          }),
-        },
-        amount: simulated.effectiveAmount,
-      }
+      return toResult(simulated)
     }
   }
 
