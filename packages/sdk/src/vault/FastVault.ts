@@ -20,6 +20,7 @@ import type {
 import { normalizeToHex } from '../utils/bytes'
 import { createVaultBackup } from '../utils/export'
 import { canonicalizeVaultData } from './utils/canonicalizeVaultData'
+import { backupHoldsKeyMaterial } from './utils/plaintextKeyShares'
 import { toSupportedChains } from './utils/toSupportedChains'
 import { VaultBase } from './VaultBase'
 import { VaultError, VaultErrorCode } from './VaultError'
@@ -230,9 +231,10 @@ export class FastVault extends VaultBase {
     // Check if vault is encrypted - use container as source of truth since it reflects
     // what's actually stored. Some imported fast vaults may have isEncrypted=false.
     let vaultBase64: string
+    let password: string | undefined
     if (container.isEncrypted) {
       // Resolve password (will throw if not available)
-      const password = await this.resolvePassword()
+      password = await this.resolvePassword()
 
       // Decrypt vault
       const encryptedData = fromBase64(container.vault)
@@ -257,14 +259,7 @@ export class FastVault extends VaultBase {
     const vaultProtobuf = fromBinary(VaultSchema, vaultBinary)
     const parsedVault = fromCommVault(vaultProtobuf)
 
-    // Update CoreVault with keyShares
-    this.coreVault.keyShares = parsedVault.keyShares
-    if (parsedVault.publicKeyMldsa) {
-      this.coreVault.publicKeyMldsa = parsedVault.publicKeyMldsa
-    }
-    if (parsedVault.keyShareMldsa) {
-      this.coreVault.keyShareMldsa = parsedVault.keyShareMldsa
-    }
+    await this.loadKeySharesFrom(parsedVault, password)
 
     // Emit unlocked event
     this.emit('unlocked', { vaultId: this.id })
@@ -286,20 +281,33 @@ export class FastVault extends VaultBase {
 
     await this.ensureKeySharesLoaded()
     const password = options.password ?? (await this.resolvePassword())
+    // Taken from the vault file rather than coreVault, which lock() may clear during the ceremony.
+    const vault = this.decodeKeyMaterial(password)
+    const lockEpoch = this.lockEpoch
 
     const result = await this.context.serverManager.addPostQuantumKeysToFastVault({
-      vault: this.coreVault,
+      vault,
       email: options.email,
       password,
       signal: options.signal,
       onProgress: options.onProgress,
     })
 
+    const upgraded: CoreVault = { ...vault, publicKeyMldsa: result.publicKey, keyShareMldsa: result.keyshare }
+    const vultFileContent = await createVaultBackup(upgraded, password)
+    if (!backupHoldsKeyMaterial(vultFileContent, password, upgraded)) {
+      throw new VaultError(VaultErrorCode.InvalidVault, 'Vault backup with ML-DSA keys failed verification')
+    }
+
     this.coreVault.publicKeyMldsa = result.publicKey
-    this.coreVault.keyShareMldsa = result.keyshare
+    if (this.lockEpoch === lockEpoch) {
+      this.coreVault.keyShareMldsa = result.keyshare
+    }
     ;(this.vaultData as { publicKeyMldsa?: string }).publicKeyMldsa = result.publicKey
-    ;(this.vaultData as { keyShareMldsa?: string }).keyShareMldsa = result.keyshare
-    ;(this.vaultData as { vultFileContent: string }).vultFileContent = await createVaultBackup(this.coreVault, password)
+    if (!this.isVaultEncrypted()) {
+      ;(this.vaultData as { keyShareMldsa?: string }).keyShareMldsa = result.keyshare
+    }
+    ;(this.vaultData as { vultFileContent: string }).vultFileContent = vultFileContent
 
     await this.save()
     this.emit('postQuantumKeysAdded', { vaultId: this.id })
@@ -522,7 +530,9 @@ export class FastVault extends VaultBase {
     vault.coreVault.libType = vaultData.libType
     vault.coreVault.createdAt = vaultData.createdAt
     vault.coreVault.publicKeyMldsa = vaultData.publicKeyMldsa ?? vault.coreVault.publicKeyMldsa
-    vault.coreVault.keyShareMldsa = vaultData.keyShareMldsa ?? vault.coreVault.keyShareMldsa
+    if (!vaultData.isEncrypted) {
+      vault.coreVault.keyShareMldsa = vaultData.keyShareMldsa ?? vault.coreVault.keyShareMldsa
+    }
 
     return vault
   }
