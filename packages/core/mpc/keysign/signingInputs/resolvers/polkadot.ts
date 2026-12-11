@@ -1,5 +1,6 @@
 import { Buffer } from 'buffer'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { bigIntToHex } from '@vultisig/lib-utils/bigint/bigIntToHex'
 import { stripHexPrefix } from '@vultisig/lib-utils/hex/stripHexPrefix'
 import { parseNonNegativeBigInt } from '@vultisig/lib-utils/bigint/parseNonNegativeBigInt'
@@ -12,6 +13,13 @@ import { resolvePolkadotToAddress } from '../../utils/resolvePolkadotToAddress'
 import { SigningInputsResolver } from '../resolver'
 
 export const getPolkadotSigningInputs: SigningInputsResolver<'polkadot'> = ({ keysignPayload, walletCore }) => {
+  const coin = shouldBePresent(keysignPayload.coin)
+  if (!coin.isNativeToken || coin.contractAddress !== '') {
+    throw new Error(
+      `Polkadot token sends are not supported yet: refusing to sign ${coin.ticker} as a native DOT transfer`
+    )
+  }
+
   const chain = getKeysignChain(keysignPayload)
   const toAddress = resolvePolkadotToAddress({
     keysignPayload,

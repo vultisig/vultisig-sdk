@@ -565,6 +565,59 @@ describe('buildSendKeysignPayload burn-address guard', () => {
   })
 })
 
+describe('buildSendKeysignPayload Polkadot token sends', () => {
+  const polkadotCoin = {
+    chain: Chain.Polkadot,
+    ticker: 'DOT',
+    address: '14E5nqKAp3oAJcmzgs25fyAmgeNL66XceFLiTqAZkdVH5T38',
+    decimals: 10,
+  }
+  const receiver = '15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getCoinBalanceMock.mockResolvedValue(100_000_000_000n)
+    getKeysignUtxoInfoMock.mockResolvedValue(undefined)
+    getChainSpecificMock.mockResolvedValue({
+      case: 'polkadotSpecific',
+      value: create(PolkadotSpecificSchema, {
+        recentBlockHash: '0x00',
+        nonce: 0n,
+        currentBlockNumber: '1',
+        specVersion: 1,
+        transactionVersion: 1,
+        genesisHash: '0x00',
+        gas: 1n,
+      }),
+    })
+  })
+
+  it('refuses a USDT send before any network call', async () => {
+    await expect(
+      buildPayload({
+        coin: { ...polkadotCoin, id: '1984', ticker: 'USDT', decimals: 6 },
+        receiver,
+        amount: 1_000_000_000n,
+        omitDestinationTag: true,
+      })
+    ).rejects.toMatchObject({ name: 'BuildKeysignPayloadError', type: 'polkadot-token-send-unsupported' })
+
+    expect(getChainSpecificMock).not.toHaveBeenCalled()
+    expect(getCoinBalanceMock).not.toHaveBeenCalled()
+  })
+
+  it('still builds a native DOT send', async () => {
+    const payload = await buildPayload({
+      coin: polkadotCoin,
+      receiver,
+      amount: 10_000_000_000n,
+      omitDestinationTag: true,
+    })
+
+    expect(payload.toAmount).toBe('10000000000')
+  })
+})
+
 // #1390: the MLDSA-only path signs with `publicKey: null` and a raw
 // `hexPublicKeyOverride`. Refinement used to run only when a WalletCore key was
 // present, so a MAX send there shipped a stale `balance - fee` uncapped.
