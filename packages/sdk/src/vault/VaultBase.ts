@@ -101,6 +101,13 @@ import { TransactionBuilder } from './services/TransactionBuilder'
 import type { SwapPrepareResult, SwapQuoteBase, SwapQuoteParams, SwapQuoteResult, SwapTxParams } from './swap-types'
 import { type ResolvedTokenInfo, resolveTokenRef, resolveTokenRefId } from './tokenRef'
 import { canonicalizeVaultData } from './utils/canonicalizeVaultData'
+import {
+  decodeVaultBackup,
+  hasPlaintextKeyShares,
+  sealPlaintextKeyShares,
+  withoutPlaintextKeyShares,
+  withRecordKeyShares,
+} from './utils/plaintextKeyShares'
 import { toSupportedChains } from './utils/toSupportedChains'
 import { VaultConflictError, VaultError, VaultErrorCode } from './VaultError'
 import { VaultConfig } from './VaultServices'
@@ -276,6 +283,8 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
   private persistedVaultData!: VaultData
   private hasPersistedRecord = false
   private saveQueue: Promise<void> = Promise.resolve()
+  /** Incremented by every lock(), so a ceremony can tell whether the vault was locked while it ran. */
+  protected lockEpoch = 0
 
   /**
    * Protected constructor - use subclass factory methods instead.
@@ -393,7 +402,7 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
     const vaultType = hasServer(this.coreVault.signers) ? 'fast' : 'secure'
 
     // Build VaultData
-    this.vaultData = {
+    this.vaultData = withoutPlaintextKeyShares({
       // Identity (readonly fields)
       publicKeys: this.coreVault.publicKeys,
       hexChainCode: this.coreVault.hexChainCode,
@@ -427,7 +436,7 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
 
       // Vault file
       vultFileContent: vultFileContent.trim(),
-    }
+    })
     this.persistedVaultData = cloneVaultData(this.vaultData)
 
     // Initialize runtime state
@@ -841,9 +850,13 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
    * `{ conflictStrategy: 'merge-metadata' }`.
    */
   async save(options: VaultSaveOptions = {}): Promise<void> {
-    const key = `vault:${this.vaultData.id}`
     const localData = this.snapshotVaultData()
-    const operation = () => withStorageWriteLock(this.storage, key, () => this.saveUnlocked(key, localData, options))
+    return this.enqueueWrite(key => this.saveUnlocked(key, localData, options))
+  }
+
+  private enqueueWrite(write: (key: string) => Promise<void>): Promise<void> {
+    const key = `vault:${this.vaultData.id}`
+    const operation = () => withStorageWriteLock(this.storage, key, () => write(key))
     const result = this.saveQueue.then(operation, operation)
     this.saveQueue = result.then(
       () => undefined,
@@ -1013,26 +1026,63 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
       )
     }
 
+    const password = this.passwordCache.get(this.id)
+    if (password && hasPlaintextKeyShares(nextData)) {
+      nextData = (await sealPlaintextKeyShares(nextData, password)) ?? nextData
+    }
     nextData.revision = (actualRevision ?? 0) + 1
     nextData.lastModified = Date.now()
 
-    const nextSnapshot = cloneVaultData(nextData)
-    if (this.storage.compareAndSet) {
-      const replaced = await this.storage.compareAndSet(key, currentData, nextSnapshot)
-      if (!replaced) {
-        const latestData = await this.storage.get<VaultData>(key)
-        const latestRevision = latestData ? getVaultRevision(latestData) : null
-        throw new VaultConflictError(this.vaultData.id, expectedRevision, latestRevision)
-      }
-    } else {
-      // Legacy custom adapters may omit compareAndSet, so ordinary saves retain
-      // the historical set fallback. Import is stricter and rejects such an
-      // adapter before writing because key-share replacement must be atomic.
-      await this.storage.set(key, nextSnapshot)
+    if (!(await this.writeRecord(key, currentData, nextData))) {
+      const latestData = await this.storage.get<VaultData>(key)
+      const latestRevision = latestData ? getVaultRevision(latestData) : null
+      throw new VaultConflictError(this.vaultData.id, expectedRevision, latestRevision)
     }
     this.restorePersistedVaultData(nextData)
     this.syncRuntimeFromVaultData()
     this.emit('saved', { vaultId: this.vaultData.id })
+  }
+
+  /** Writes `next` over `current`, returning false when compare-and-set finds the record changed. */
+  private async writeRecord(key: string, current: VaultData | null, next: VaultData): Promise<boolean> {
+    const snapshot = cloneVaultData(next)
+    if (this.storage.compareAndSet) {
+      return this.storage.compareAndSet(key, current, snapshot)
+    }
+    // Legacy custom adapters may omit compareAndSet, so ordinary saves retain
+    // the historical set fallback. Import is stricter and rejects such an
+    // adapter before writing because key-share replacement must be atomic.
+    await this.storage.set(key, snapshot)
+    return true
+  }
+
+  /**
+   * Persists the stored record with the key shares an older SDK kept in plain text moved into its
+   * encrypted vault file. Runs only after the password has opened that file, and skips the write
+   * when the stored record is no longer the one this instance loaded; the next unlock retries it.
+   */
+  private async sealStoredKeyShares(password: string): Promise<void> {
+    if (!this.hasPersistedRecord || !hasPlaintextKeyShares(this.vaultData)) return
+
+    await this.enqueueWrite(async key => {
+      const current = await this.storage.get<VaultData>(key)
+      if (!current || getVaultRevision(current) !== getVaultRevision(this.persistedVaultData)) return
+
+      const sealed = await sealPlaintextKeyShares(cloneVaultData(current), password)
+      if (!sealed) return
+      const next: VaultData = { ...sealed, revision: getVaultRevision(current) + 1, lastModified: Date.now() }
+      if (!(await this.writeRecord(key, current, next))) return
+
+      this.persistedVaultData = cloneVaultData(next)
+      this.vaultData = withoutPlaintextKeyShares({
+        ...this.vaultData,
+        vultFileContent: next.vultFileContent,
+        publicKeyMldsa: next.publicKeyMldsa,
+        chainPublicKeys: next.chainPublicKeys,
+        revision: next.revision,
+        lastModified: next.lastModified,
+      })
+    }).catch(error => this.emit('error', error as Error))
   }
 
   private snapshotVaultData(): VaultData {
@@ -1097,23 +1147,47 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
     this.coreVault.order = this.vaultData.order
     this.coreVault.folderId = this.vaultData.folderId
     this.coreVault.chainPublicKeys = this.vaultData.chainPublicKeys
-    this.coreVault.chainKeyShares = this.vaultData.chainKeyShares
     this.coreVault.publicKeyMldsa = this.vaultData.publicKeyMldsa
-    this.coreVault.keyShareMldsa = this.vaultData.keyShareMldsa
+    if (!this.vaultData.isEncrypted) {
+      this.coreVault.chainKeyShares = this.vaultData.chainKeyShares
+      this.coreVault.keyShareMldsa = this.vaultData.keyShareMldsa
+    }
+  }
+
+  /**
+   * Loads every key share from the decrypted vault file into memory, plus any an older SDK kept only
+   * in the stored record. With the password that opened the file, also seals those into it on disk.
+   */
+  protected async loadKeySharesFrom(parsedVault: CoreVault, password?: string): Promise<void> {
+    const vault = withRecordKeyShares(parsedVault, this.vaultData) ?? parsedVault
+    this.coreVault.keyShares = vault.keyShares
+    this.coreVault.chainKeyShares = vault.chainKeyShares
+    this.coreVault.keyShareMldsa = vault.keyShareMldsa
+    this.coreVault.chainPublicKeys = vault.chainPublicKeys ?? this.coreVault.chainPublicKeys
+    this.coreVault.publicKeyMldsa = vault.publicKeyMldsa ?? this.coreVault.publicKeyMldsa
+    if (password) await this.sealStoredKeyShares(password)
+  }
+
+  /** Decodes the vault file with every key share, including any the stored record still holds in plain text. */
+  protected decodeKeyMaterial(password?: string): CoreVault {
+    const vault = decodeVaultBackup(this.vaultData.vultFileContent, password)
+    return withRecordKeyShares(vault, this.vaultData) ?? vault
   }
 
   // ===== PASSWORD MANAGEMENT =====
 
   /**
-   * Lock this vault by removing password from cache
+   * Lock this vault: drop the cached password and every key share held in memory.
    */
   public lock(): void {
     if (!this.isVaultEncrypted()) {
       return // Cannot lock unencrypted vault
     }
     this.passwordCache.delete(this.id)
-    // Clear keyShares from memory
+    this.lockEpoch++
     this.coreVault.keyShares = { ecdsa: '', eddsa: '' }
+    this.coreVault.keyShareMldsa = undefined
+    this.coreVault.chainKeyShares = undefined
   }
 
   /**
@@ -1133,6 +1207,7 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
         // ensureKeySharesLoaded() short-circuits once shares are in memory and would not check the password
         this.verifyPassword(password)
         this.passwordCache.set(this.id, password)
+        await this.sealStoredKeyShares(password)
       } else {
         // Cached first so ensureKeySharesLoaded() decrypts with it, which verifies it and loads the shares in one pass
         this.passwordCache.set(this.id, password)
