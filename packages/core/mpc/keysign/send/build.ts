@@ -125,6 +125,13 @@ export const buildSendKeysignPayload = async ({
     throw new Error('buildSendKeysignPayload requires publicKey or hexPublicKeyOverride')
   }
 
+  if (coin.chain === Chain.Polkadot && !isFeeCoin(coin)) {
+    throw new BuildKeysignPayloadError(
+      'polkadot-token-send-unsupported',
+      `Polkadot token sends are not supported yet (${coin.ticker})`
+    )
+  }
+
   const rippleDestination = coin.chain === Chain.Ripple ? normalizeRippleDestination(receiver) : undefined
   const normalizedReceiver = rippleDestination?.address ?? receiver
   const embeddedDestinationTag = rippleDestination?.destinationTag

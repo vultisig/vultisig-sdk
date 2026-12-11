@@ -3,6 +3,7 @@ export type BuildKeysignPayloadErrorType =
   | 'dangerous-destination'
   | 'near-destination-not-found'
   | 'not-enough-funds'
+  | 'polkadot-token-send-unsupported'
   | 'ripple-destination-not-activated'
   | 'ripple-destination-tag-invalid'
   | 'ripple-destination-tag-required'
