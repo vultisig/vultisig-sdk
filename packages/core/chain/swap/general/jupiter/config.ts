@@ -1,3 +1,5 @@
+import { solanaConfig } from '@vultisig/core-chain/chains/solana/solanaConfig'
+
 export type JupiterConfig = {
   baseUrl: string
 }
@@ -37,6 +39,17 @@ const defaultBaseUrl = 'https://api.vultisig.com/jup'
  * platforms accrue to the same owner.
  */
 export const jupiterFeeOwnerAddress = '8iqhrtBzMcYLR6c6FkzeoMHibedYDkHvLKnX2ArNie5z'
+
+/**
+ * Lamports a native-SOL Jupiter swap needs beyond its quoted `networkFee` and
+ * the swapped amount. With `wrapAndUnwrapSol`, the transaction funds a
+ * temporary wSOL token account's rent from the user and refunds it only when
+ * that account closes at the end, and the priority fee Jupiter embeds is left
+ * out of `networkFee`. Not a fee: reserve it when sizing a max swap, never
+ * show it as a cost. One token account's rent at the pre-reduction rate is
+ * about 2.7 times the current rent, which leaves room for the priority fee.
+ */
+export const jupiterNativeSolInputReserveLamports = BigInt(solanaConfig.ataRentLamports)
 
 const readEnv = (key: string): string | undefined => {
   const maybeGlobal = globalThis as typeof globalThis & {

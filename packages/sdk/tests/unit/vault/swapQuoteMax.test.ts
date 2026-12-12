@@ -1,5 +1,6 @@
 import { Chain } from '@vultisig/core-chain/Chain'
 import type { AccountCoin } from '@vultisig/core-chain/coin/AccountCoin'
+import { jupiterNativeSolInputReserveLamports } from '@vultisig/core-chain/swap/general/jupiter/config'
 import { SwapErrorCode } from '@vultisig/core-chain/swap/SwapError'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -175,6 +176,51 @@ const generalEvmQuote = ({ fee }: { fee: bigint }) => ({
   warnings: [] as string[],
   fromCoin: { chain: eth.chain, ticker: eth.ticker, decimals: eth.decimals },
   toCoin: { chain: btc.chain, ticker: btc.ticker, decimals: btc.decimals },
+})
+
+const sol: AccountCoin = {
+  chain: Chain.Solana,
+  address: 'So1anaSourceWa11et111111111111111111111111111',
+  ticker: 'SOL',
+  decimals: 9,
+}
+
+const solUsdc: AccountCoin = {
+  chain: Chain.Solana,
+  address: sol.address,
+  ticker: 'USDC',
+  decimals: 6,
+  id: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+}
+
+const generalSolanaQuote = ({ provider, networkFee }: { provider: 'jupiter' | 'li.fi'; networkFee: bigint }) => ({
+  quote: {
+    quote: {
+      general: {
+        dstAmount: '100000000',
+        provider,
+        tx: {
+          solana: {
+            data: 'base64-tx',
+            networkFee,
+            swapFee: { amount: 0n, decimals: solUsdc.decimals, chain: Chain.Solana, id: solUsdc.id },
+          },
+        },
+      },
+    },
+    discounts: [],
+    requestedAmount: 1n,
+    expiresAt: Date.now() + 60_000,
+    safetyFingerprint: 'fingerprint',
+  },
+  estimatedOutput: 100_000_000n,
+  provider,
+  expiresAt: Date.now() + 60_000,
+  requiresApproval: false,
+  fees: { network: networkFee, total: networkFee },
+  warnings: [] as string[],
+  fromCoin: { chain: sol.chain, ticker: sol.ticker, decimals: sol.decimals },
+  toCoin: { chain: solUsdc.chain, ticker: solUsdc.ticker, decimals: solUsdc.decimals, tokenId: solUsdc.id },
 })
 
 function makeVault({
@@ -550,6 +596,36 @@ describe('VaultBase.getSwapQuote fee-aware maximums', () => {
 
     expect(result.maxSwapable).toBe(balance - 21_000n)
     expect(estimateSendFee).not.toHaveBeenCalled()
+  })
+
+  it('reserves the temporary wSOL account rent on top of a native-SOL Jupiter network fee', async () => {
+    const balance = 31_844_486n
+    const networkFee = 5_000n
+    const { vault, estimateSendFee } = makeVault({
+      quote: generalSolanaQuote({ provider: 'jupiter', networkFee }),
+      balance,
+      fee: 99_000n,
+    })
+
+    const result = await vault.getSwapQuote({ fromCoin: sol, toCoin: solUsdc, amount: '0.01' })
+
+    expect(result.maxSwapable).toBe(balance - networkFee - jupiterNativeSolInputReserveLamports)
+    expect(result.fees.network).toBe(networkFee)
+    expect(estimateSendFee).not.toHaveBeenCalled()
+  })
+
+  it('subtracts only the quoted network fee for a non-Jupiter Solana route', async () => {
+    const balance = 31_844_486n
+    const networkFee = 12_345n
+    const { vault } = makeVault({
+      quote: generalSolanaQuote({ provider: 'li.fi', networkFee }),
+      balance,
+      fee: 99_000n,
+    })
+
+    const result = await vault.getSwapQuote({ fromCoin: sol, toCoin: solUsdc, amount: '0.01' })
+
+    expect(result.maxSwapable).toBe(balance - networkFee)
   })
 
   it('reports the EVM token router-deposit fee while leaving the full token balance swappable', async () => {
