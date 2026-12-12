@@ -1230,6 +1230,11 @@
       "import": "./dist/chains/utxo/client/getUtxoStats.js",
       "default": "./dist/chains/utxo/client/getUtxoStats.js"
     },
+    "./chains/utxo/client/getZcashUnspentOutpoints": {
+      "types": "./dist/chains/utxo/client/getZcashUnspentOutpoints.d.ts",
+      "import": "./dist/chains/utxo/client/getZcashUnspentOutpoints.js",
+      "default": "./dist/chains/utxo/client/getZcashUnspentOutpoints.js"
+    },
     "./chains/utxo/fee/byteFee": {
       "types": "./dist/chains/utxo/fee/byteFee.d.ts",
       "import": "./dist/chains/utxo/fee/byteFee.js",

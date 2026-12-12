@@ -1,6 +1,7 @@
 import { Chain } from '@vultisig/core-chain/Chain'
 import { getDashUtxos } from '@vultisig/core-chain/chains/utxo/client/getDashUtxos'
 import { getUtxoAddressInfo } from '@vultisig/core-chain/chains/utxo/client/getUtxoAddressInfo'
+import { queryUrl } from '@vultisig/lib-utils/query/queryUrl'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getUtxos } from './getUtxos'
@@ -13,7 +14,12 @@ vi.mock('@vultisig/core-chain/chains/utxo/client/getUtxoAddressInfo', () => ({
   getUtxoAddressInfo: vi.fn(),
 }))
 
+vi.mock('@vultisig/lib-utils/query/queryUrl', () => ({
+  queryUrl: vi.fn(),
+}))
+
 const address = 'bc1qsource'
+const zcashAddress = 't1zcash'
 
 const makeUtxo = (
   overrides: Partial<{
@@ -40,6 +46,7 @@ describe('getUtxos', () => {
   beforeEach(() => {
     vi.mocked(getDashUtxos).mockReset()
     vi.mocked(getUtxoAddressInfo).mockReset()
+    vi.mocked(queryUrl).mockReset()
   })
 
   it('keeps only spendable confirmed non-dust UTXOs', async () => {
@@ -65,6 +72,55 @@ describe('getUtxos', () => {
         index: 0,
       },
     ])
+    expect(queryUrl).not.toHaveBeenCalled()
+  })
+
+  it('drops Zcash UTXOs the node reports spent', async () => {
+    vi.mocked(getUtxoAddressInfo).mockResolvedValue({
+      data: {
+        [zcashAddress]: {
+          address: { balance: 20_000 },
+          utxo: [makeUtxo({ index: 0 }), makeUtxo({ index: 1 })],
+        },
+      },
+    })
+    vi.mocked(queryUrl).mockResolvedValue([
+      { jsonrpc: '1.0', result: null, id: 0 },
+      { jsonrpc: '1.0', result: { value: 0.0001 }, id: 1 },
+    ])
+
+    await expect(getUtxos({ chain: Chain.Zcash, address: zcashAddress })).resolves.toEqual([
+      { hash: 'tx-1', amount: 10_000n, index: 1 },
+    ])
+    expect(queryUrl).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips the node when no Zcash UTXO survives the filter', async () => {
+    vi.mocked(getUtxoAddressInfo).mockResolvedValue({
+      data: {
+        [zcashAddress]: {
+          address: { balance: 10_000 },
+          utxo: [makeUtxo({ index: 0, block_id: 0 })],
+        },
+      },
+    })
+
+    await expect(getUtxos({ chain: Chain.Zcash, address: zcashAddress })).resolves.toEqual([])
+    expect(queryUrl).not.toHaveBeenCalled()
+  })
+
+  it('rejects when the Zcash node lookup fails', async () => {
+    vi.mocked(getUtxoAddressInfo).mockResolvedValue({
+      data: {
+        [zcashAddress]: {
+          address: { balance: 10_000 },
+          utxo: [makeUtxo({ index: 0 })],
+        },
+      },
+    })
+    vi.mocked(queryUrl).mockRejectedValue(new Error('node down'))
+
+    await expect(getUtxos({ chain: Chain.Zcash, address: zcashAddress })).rejects.toThrow('node down')
   })
 
   it('keeps Dash on its dedicated RPC path', async () => {
