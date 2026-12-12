@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { TW } from '@trustwallet/wallet-core'
 import { Chain } from '@vultisig/core-chain/Chain'
+import Long from 'long'
 import { describe, expect, it, vi } from 'vitest'
 
 const {
@@ -170,10 +171,10 @@ describe('VaultBase.send — MAX intent', () => {
     const planner = vi.fn(() => ({
       plan: TW.Bitcoin.Proto.TransactionPlan.create({
         error: TW.Common.Proto.SigningError.OK,
-        fee: 4_102,
+        fee: Long.fromNumber(4_102),
         utxos: [
           TW.Bitcoin.Proto.UnspentTransaction.create({
-            amount: balance,
+            amount: Long.fromString(balance.toString()),
             outPoint: TW.Bitcoin.Proto.OutPoint.create({
               hash: new Uint8Array(32),
               index: 0,

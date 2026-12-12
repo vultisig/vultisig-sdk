@@ -2,6 +2,7 @@ import { Buffer } from 'buffer'
 
 import { create } from '@bufbuild/protobuf'
 import { deriveCardanoAddress } from '@vultisig/core-chain/publicKey/address/cardano'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { initWasm, TW, type WalletCore } from '@trustwallet/wallet-core'
 import { type PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -26,13 +27,15 @@ const CARDANO_B_PARAM = 155_381n
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex')
 
 const cardanoPublicKeyFromSeed = (walletCore: WalletCore, seed: number, chainCodeByte: number) => {
-  const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(seed))
+  const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(seed)))
   const spendingKey = Buffer.from(privateKey.getPublicKeyEd25519().data())
   const chainCode = Buffer.alloc(32, chainCodeByte)
 
-  return walletCore.PublicKey.createWithData(
-    new Uint8Array([...spendingKey, ...spendingKey, ...chainCode, ...chainCode]),
-    walletCore.PublicKeyType.ed25519Cardano
+  return shouldBePresent(
+    walletCore.PublicKey.createWithData(
+      new Uint8Array([...spendingKey, ...spendingKey, ...chainCode, ...chainCode]),
+      walletCore.PublicKeyType.ed25519Cardano
+    )
   )
 }
 

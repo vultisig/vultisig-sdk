@@ -1,6 +1,7 @@
 import { Buffer } from 'buffer'
 import { create } from '@bufbuild/protobuf'
 import { TW } from '@trustwallet/wallet-core'
+import Long from 'long'
 import { Chain } from '@vultisig/core-chain/Chain'
 import { UTXOSpecificSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/blockchain_specific_pb'
 import { CoinSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/coin_pb'
@@ -24,13 +25,13 @@ vi.mock('@vultisig/core-chain/chains/utxo/zcashBranchId', () => ({
 const encodeStubPlan = () =>
   TW.Bitcoin.Proto.TransactionPlan.encode(
     TW.Bitcoin.Proto.TransactionPlan.create({
-      amount: 600000,
-      availableAmount: 1000000,
-      fee: 10000,
-      change: 390000,
+      amount: Long.fromNumber(600000),
+      availableAmount: Long.fromNumber(1000000),
+      fee: Long.fromNumber(10000),
+      change: Long.fromNumber(390000),
       utxos: [
         TW.Bitcoin.Proto.UnspentTransaction.create({
-          amount: 1000000,
+          amount: Long.fromNumber(1000000),
           outPoint: TW.Bitcoin.Proto.OutPoint.create({
             hash: new Uint8Array(32),
             index: 0,

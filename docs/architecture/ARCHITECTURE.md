@@ -1323,7 +1323,7 @@ vault.broadcastTx({ chain, keysignPayload, signature })
 ```
 
 **Supported Cosmos Chains:**
-- Cosmos, Osmosis, THORChain, MayaChain, Dydx, Kujira, Terra, TerraClassic, Noble, Akash
+- Cosmos, Osmosis, THORChain, MayaChain, Dydx, Terra, TerraClassic, Noble, Akash
 
 ---
 
@@ -1424,16 +1424,16 @@ vault.sign(payload, { onQRCodeReady, onDeviceJoined })
 
 ## Chain Support
 
-### Supported Chains (36)
+### Supported Chains (38)
 
 All chains supported through Core's functional resolvers. The SDK has no chain-specific code.
 
 | Category   | Chains                                                                                  |
 | ---------- | --------------------------------------------------------------------------------------- |
-| **EVM**    | Ethereum, Polygon, Arbitrum, Optimism, BSC, Avalanche, Base, Zksync, Cronos, Mantle, Sei, Hyperliquid |
+| **EVM**    | Ethereum, Polygon, Arbitrum, Optimism, BSC, Avalanche, Base, Zksync, Cronos, Mantle, Sei, Hyperliquid, Robinhood |
 | **UTXO**   | Bitcoin, Litecoin, Dogecoin, Bitcoin Cash, Dash, Zcash                                  |
-| **Cosmos** | Cosmos, THORChain, MayaChain, Osmosis, Dydx, Kujira, Terra, TerraClassic, Noble, Akash  |
-| **Other**  | Solana, Sui, Polkadot, Ton, Ripple, Tron, Cardano                                       |
+| **Cosmos** | Cosmos, THORChain, MayaChain, Osmosis, Dydx, Terra, TerraClassic, Noble, Akash          |
+| **Other**  | Solana, Sui, Polkadot, Bittensor, Ton, Ripple, Tron, Cardano, Near, QBTC                |
 
 ### Chain Architecture
 

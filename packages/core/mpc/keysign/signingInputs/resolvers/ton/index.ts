@@ -2,6 +2,7 @@ import { getTonMessageBounceable } from '@vultisig/core-chain/chains/ton/message
 import { isTonStakingComment } from '@vultisig/core-chain/chains/ton/staking'
 import { resolveTonWalletVersion, tonMaxMessagesPerRequest } from '@vultisig/core-chain/chains/ton/wallet'
 import { isFeeCoin } from '@vultisig/core-chain/coin/utils/isFeeCoin'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { match } from '@vultisig/lib-utils/match'
 import { TW } from '@trustwallet/wallet-core'
 
@@ -28,7 +29,10 @@ export const getTonSigningInputs: SigningInputsResolver<'ton'> = ({ keysignPaylo
   // does. Every co-signer derives the same answer from the shared vault key.
   const walletVersion = resolveTonWalletVersion({
     address: coin.address,
-    publicKey: walletCore.PublicKey.createWithData(publicKeyBytes, walletCore.PublicKeyType.ed25519),
+    publicKey: shouldBePresent(
+      walletCore.PublicKey.createWithData(publicKeyBytes, walletCore.PublicKeyType.ed25519),
+      'TON public key'
+    ),
     walletCore,
   })
 
