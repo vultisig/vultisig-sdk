@@ -7,7 +7,8 @@ import {
   SignatureAlgorithm,
   signingAlgorithms,
 } from '@vultisig/core-chain/signing/SignatureAlgorithm'
-import { isKeyImportVault, Vault } from '@vultisig/core-mpc/vault/Vault'
+import { assertMldsa65PublicKeyHex, isMldsa65PublicKeyHex } from '@vultisig/core-mpc/mldsa/mldsaLevel'
+import { isKeyImportVault, LegacyMldsaKey, Vault } from '@vultisig/core-mpc/vault/Vault'
 import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { pick } from '@vultisig/lib-utils/record/pick'
 import { recordFromKeys } from '@vultisig/lib-utils/record/recordFromKeys'
@@ -32,8 +33,85 @@ const isoStringToProtoTimestamp = (timestamp: number): Timestamp => {
   return create(TimestampSchema, { seconds: BigInt(seconds), nanos })
 }
 
-export const toCommVault = (vault: Vault): CommVault =>
-  create(VaultSchema, {
+type MldsaBackupFields = {
+  publicKeyMldsa65: string
+  publicKeyMldsa44: string
+  keyShares: { publicKey: string; keyshare: string }[]
+}
+
+/**
+ * Backup fields for the vault's post-quantum keys. An ML-DSA-65 key goes in
+ * `public_key_mldsa65`, and a legacy ML-DSA-44 key, whether it is the vault's
+ * only key or one kept after an upgrade, goes in `public_key_mldsa44`.
+ */
+const toMldsaBackupFields = ({ publicKeyMldsa, keyShareMldsa, legacyMldsa44 }: Vault): MldsaBackupFields => {
+  if (!publicKeyMldsa || !keyShareMldsa) {
+    return { publicKeyMldsa65: '', publicKeyMldsa44: '', keyShares: [] }
+  }
+
+  if (!isMldsa65PublicKeyHex(publicKeyMldsa)) {
+    return {
+      publicKeyMldsa65: '',
+      publicKeyMldsa44: publicKeyMldsa,
+      keyShares: [{ publicKey: publicKeyMldsa, keyshare: keyShareMldsa }],
+    }
+  }
+
+  return {
+    publicKeyMldsa65: publicKeyMldsa,
+    publicKeyMldsa44: legacyMldsa44?.publicKey ?? '',
+    keyShares: [
+      { publicKey: publicKeyMldsa, keyshare: keyShareMldsa },
+      ...(legacyMldsa44 ? [{ publicKey: legacyMldsa44.publicKey, keyshare: legacyMldsa44.keyShare }] : []),
+    ],
+  }
+}
+
+type VaultMldsaKeys = Pick<Vault, 'publicKeyMldsa' | 'keyShareMldsa' | 'legacyMldsa44'>
+
+/**
+ * Reads the vault's post-quantum keys from a backup. `public_key_mldsa65` is
+ * read first and must hold a 1952-byte key. Without it, `public_key_mldsa44`
+ * is the vault's key: an ML-DSA-44 key from an older backup, or an ML-DSA-65
+ * key written by a client that predates the new field. A legacy key next to an
+ * ML-DSA-65 key is kept only if its keyshare is in the backup.
+ */
+const fromMldsaBackupFields = (vault: CommVault): VaultMldsaKeys => {
+  const findKeyShare = (publicKey: string) => vault.keyShares.find(ks => ks.publicKey === publicKey)?.keyshare
+
+  if (vault.publicKeyMldsa65) {
+    const publicKeyMldsa = assertMldsa65PublicKeyHex(vault.publicKeyMldsa65, 'Vault backup public_key_mldsa65')
+    const keyShareMldsa = shouldBePresent(
+      findKeyShare(publicKeyMldsa),
+      `keyshare for ML-DSA-65 public key ${publicKeyMldsa}`
+    )
+    const legacyPublicKey = vault.publicKeyMldsa44
+    const legacyKeyShare =
+      legacyPublicKey && legacyPublicKey !== publicKeyMldsa ? findKeyShare(legacyPublicKey) : undefined
+    const legacyMldsa44: LegacyMldsaKey | undefined =
+      legacyPublicKey && legacyKeyShare ? { publicKey: legacyPublicKey, keyShare: legacyKeyShare } : undefined
+
+    return { publicKeyMldsa, keyShareMldsa, legacyMldsa44 }
+  }
+
+  if (vault.publicKeyMldsa44) {
+    return {
+      publicKeyMldsa: vault.publicKeyMldsa44,
+      keyShareMldsa: shouldBePresent(
+        findKeyShare(vault.publicKeyMldsa44),
+        `keyshare for MLDSA public key ${vault.publicKeyMldsa44}`
+      ),
+    }
+  }
+
+  return {}
+}
+
+/** Converts a vault into the protobuf message stored in `.vult` backups. */
+export const toCommVault = (vault: Vault): CommVault => {
+  const mldsa = toMldsaBackupFields(vault)
+
+  return create(VaultSchema, {
     ...pick(vault, ['name', 'signers', 'hexChainCode', 'localPartyId', 'resharePrefix']),
     createdAt: vault.createdAt ? isoStringToProtoTimestamp(vault.createdAt) : undefined,
     keyShares: [
@@ -49,18 +127,12 @@ export const toCommVault = (vault: Vault): CommVault =>
           keyshare: value,
         })
       ),
-      ...(vault.publicKeyMldsa && vault.keyShareMldsa
-        ? [
-            create(Vault_KeyShareSchema, {
-              publicKey: vault.publicKeyMldsa,
-              keyshare: vault.keyShareMldsa,
-            }),
-          ]
-        : []),
+      ...mldsa.keyShares.map(keyShare => create(Vault_KeyShareSchema, keyShare)),
     ],
     publicKeyEcdsa: vault.publicKeys.ecdsa,
     publicKeyEddsa: vault.publicKeys.eddsa,
-    publicKeyMldsa44: vault.publicKeyMldsa ?? '',
+    publicKeyMldsa44: mldsa.publicKeyMldsa44,
+    publicKeyMldsa65: mldsa.publicKeyMldsa65,
     libType: toLibType(isKeyImportVault(vault) ? 'KeyImport' : vault.libType),
     chainPublicKeys: toEntries(vault.chainPublicKeys ?? {}).map(({ key, value }) =>
       create(Vault_ChainPublicKeySchema, {
@@ -70,7 +142,9 @@ export const toCommVault = (vault: Vault): CommVault =>
       })
     ),
   })
+}
 
+/** Converts a `.vult` backup's protobuf message into a vault. */
 export const fromCommVault = (vault: CommVault): Vault => {
   const allChainPublicKeys: Partial<Record<Chain, string>> = {}
   const chainKeyShares: Partial<Record<Chain, string>> = {}
@@ -113,13 +187,7 @@ export const fromCommVault = (vault: CommVault): Vault => {
       shouldBePresent(vault.keyShares.find(keyShare => keyShare.publicKey === publicKeys[algorithm])).keyshare
   )
 
-  const publicKeyMldsa = vault.publicKeyMldsa44 || undefined
-  const keyShareMldsa = vault.publicKeyMldsa44
-    ? shouldBePresent(
-        vault.keyShares.find(ks => ks.publicKey === vault.publicKeyMldsa44),
-        `keyshare for MLDSA public key ${vault.publicKeyMldsa44}`
-      ).keyshare
-    : undefined
+  const { publicKeyMldsa, keyShareMldsa, legacyMldsa44 } = fromMldsaBackupFields(vault)
 
   vault.keyShares.forEach(keyShare => {
     const chains = chainsByPublicKey.get(keyShare.publicKey)
@@ -149,6 +217,7 @@ export const fromCommVault = (vault: CommVault): Vault => {
     keyShares,
     publicKeyMldsa,
     keyShareMldsa,
+    ...(legacyMldsa44 ? { legacyMldsa44 } : {}),
     chainKeyShares: Object.keys(chainKeyShares).length > 0 ? chainKeyShares : undefined,
     chainPublicKeys: Object.keys(chainPublicKeys).length > 0 ? chainPublicKeys : undefined,
     libType: fromLibType(vault.libType),

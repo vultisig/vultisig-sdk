@@ -1,4 +1,6 @@
 import { fromBinary } from '@bufbuild/protobuf'
+import { Chain } from '@vultisig/core-chain/Chain'
+import { assertMldsa65PublicKeyHex, isMldsa65PublicKeyHex } from '@vultisig/core-mpc/mldsa/mldsaLevel'
 import { fromCommVault } from '@vultisig/core-mpc/types/utils/commVault'
 import { VaultSchema } from '@vultisig/core-mpc/types/vultisig/vault/v1/vault_pb'
 import { vaultContainerFromString } from '@vultisig/core-mpc/vault/utils/vaultContainerFromString'
@@ -7,6 +9,7 @@ import { decryptVaultBackupWithPassword } from '@vultisig/lib-utils/encryption/v
 import { fromBase64 } from '@vultisig/lib-utils/fromBase64'
 
 import type { SdkContext, VaultContext } from '../context/SdkContext'
+import { CacheScope } from '../services/CacheService'
 import { FastSigningService } from '../services/FastSigningService'
 import type {
   KeygenProgressUpdate,
@@ -265,14 +268,21 @@ export class FastVault extends VaultBase {
     if (parsedVault.keyShareMldsa) {
       this.coreVault.keyShareMldsa = parsedVault.keyShareMldsa
     }
+    if (parsedVault.legacyMldsa44) {
+      this.coreVault.legacyMldsa44 = parsedVault.legacyMldsa44
+    }
 
     // Emit unlocked event
     this.emit('unlocked', { vaultId: this.id })
   }
 
   /**
-   * Add ML-DSA-44 (post-quantum) keys via VultiServer (`POST /mldsa` + relay keygen).
+   * Add ML-DSA-65 (post-quantum) keys via VultiServer (`POST /mldsa` + relay keygen).
    * Requires the vault backup to exist on the server (after initial fast vault keygen).
+   *
+   * A vault that holds only a legacy ML-DSA-44 key may run it too: the new key
+   * replaces it for signing, the old key is kept in the backup, and the QBTC
+   * address is derived again from the new key.
    */
   async addPostQuantumKeys(options: {
     email: string
@@ -280,8 +290,8 @@ export class FastVault extends VaultBase {
     signal?: AbortSignal
     onProgress?: (update: KeygenProgressUpdate) => void
   }): Promise<void> {
-    if (this.coreVault.publicKeyMldsa || this.coreVault.keyShareMldsa) {
-      throw new VaultError(VaultErrorCode.InvalidConfig, 'Vault already has ML-DSA keys')
+    if (this.coreVault.publicKeyMldsa && isMldsa65PublicKeyHex(this.coreVault.publicKeyMldsa)) {
+      throw new VaultError(VaultErrorCode.InvalidConfig, 'Vault already has an ML-DSA-65 key')
     }
 
     await this.ensureKeySharesLoaded()
@@ -294,15 +304,33 @@ export class FastVault extends VaultBase {
       signal: options.signal,
       onProgress: options.onProgress,
     })
+    const publicKeyMldsa = assertMldsa65PublicKeyHex(result.publicKey, 'ML-DSA keygen result')
 
-    this.coreVault.publicKeyMldsa = result.publicKey
+    const { publicKeyMldsa: previousPublicKey, keyShareMldsa: previousKeyShare } = this.coreVault
+    if (previousPublicKey && previousKeyShare) {
+      this.coreVault.legacyMldsa44 = { publicKey: previousPublicKey, keyShare: previousKeyShare }
+    }
+
+    this.coreVault.publicKeyMldsa = publicKeyMldsa
     this.coreVault.keyShareMldsa = result.keyshare
-    ;(this.vaultData as { publicKeyMldsa?: string }).publicKeyMldsa = result.publicKey
+    ;(this.vaultData as { publicKeyMldsa?: string }).publicKeyMldsa = publicKeyMldsa
     ;(this.vaultData as { keyShareMldsa?: string }).keyShareMldsa = result.keyshare
     ;(this.vaultData as { vultFileContent: string }).vultFileContent = await createVaultBackup(this.coreVault, password)
 
     await this.save()
+    await this.rederiveQbtcAddress()
     this.emit('postQuantumKeysAdded', { vaultId: this.id })
+  }
+
+  /**
+   * The QBTC address comes from the post-quantum key, so a cached address and
+   * balance from an earlier key are dropped and the address is derived again.
+   */
+  private async rederiveQbtcAddress(): Promise<void> {
+    const qbtcKey = Chain.QBTC.toLowerCase()
+    await this.cacheService.invalidateScoped(qbtcKey, CacheScope.ADDRESS)
+    await this.cacheService.invalidateByPrefix(`${CacheScope.BALANCE}:${qbtcKey}`)
+    await this.address(Chain.QBTC)
   }
 
   /**
