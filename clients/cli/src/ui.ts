@@ -16,6 +16,7 @@ import chalk from 'chalk'
 export type { PortfolioSummary, SendParams } from './core/types'
 import type { PortfolioSummary } from './core/types'
 // Import output helpers
+import { getMldsaLabel } from './lib/mldsaLabel'
 import { info, isJsonOutput, printError, printResult, printTable, requireInteractive, warn } from './lib/output'
 import { prompt } from './lib/prompt'
 
@@ -167,10 +168,11 @@ export function displayVaultInfo(vault: VaultBase): void {
   printResult(chalk.bold('\nPublic Keys:'))
   printResult(`  ECDSA:         ${vault.publicKeys.ecdsa.substring(0, 20)}...`)
   printResult(`  EdDSA:         ${vault.publicKeys.eddsa.substring(0, 20)}...`)
+  const mldsaLabel = `${getMldsaLabel(vault.publicKeyMldsa)}:`.padEnd(15)
   if (vault.publicKeyMldsa) {
-    printResult(`  ML-DSA-65:     ${vault.publicKeyMldsa.substring(0, 20)}...`)
+    printResult(`  ${mldsaLabel}${vault.publicKeyMldsa.substring(0, 20)}...`)
   } else {
-    printResult(`  ML-DSA-65:     ${chalk.gray('Not available')}`)
+    printResult(`  ${mldsaLabel}${chalk.gray('Not available')}`)
   }
   printResult(`  Chain Code:    ${vault.hexChainCode.substring(0, 20)}...\n`)
 }

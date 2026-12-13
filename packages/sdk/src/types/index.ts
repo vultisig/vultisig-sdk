@@ -230,7 +230,8 @@ export type Signature = {
     der: string
     recovery?: number
   }>
-  // ML-DSA-65 post-quantum signature (hex-encoded), present when vault has MLDSA keys
+  // ML-DSA post-quantum signature (hex-encoded), present when vault has MLDSA keys.
+  // Its level matches the vault key: ML-DSA-65 for new keys, ML-DSA-44 for older ones.
   mldsaSignature?: string
 }
 
@@ -550,7 +551,7 @@ export type VaultData = {
   readonly chainPublicKeys?: Partial<Record<string, string>>
   readonly chainKeyShares?: Partial<Record<string, string>>
 
-  // === ML-DSA-65 post-quantum keys ===
+  // === ML-DSA post-quantum keys (ML-DSA-65 for new keys; older vaults may hold ML-DSA-44) ===
   readonly publicKeyMldsa?: string
   readonly keyShareMldsa?: string
 

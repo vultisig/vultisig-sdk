@@ -12,7 +12,7 @@ import { waitForSetupMessage } from '../message/setup/get'
 import { uploadMpcSetupMessage } from '../message/setup/upload'
 import { sleep } from '@vultisig/lib-utils/sleep'
 import { initializeMldsaLib } from './initializeMldsa'
-import { mldsaLevel } from './mldsaLevel'
+import { mldsaKeygenLevel } from './mldsaLevel'
 
 type MldsaKeygenResult = {
   keyshare: string
@@ -173,7 +173,7 @@ export class MldsaKeygen {
     try {
       if (this.isInitiateDevice && attempt === 0) {
         const threshold = getKeygenThreshold(this.keygenCommittee.length)
-        this.setupMessage = KeygenSession.setup(mldsaLevel, undefined, threshold, this.keygenCommittee)
+        this.setupMessage = KeygenSession.setup(mldsaKeygenLevel, undefined, threshold, this.keygenCommittee)
 
         const encryptedSetupMsg = toMpcServerMessage(this.setupMessage, this.hexEncryptionKey)
         await uploadMpcSetupMessage({

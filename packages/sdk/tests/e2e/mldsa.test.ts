@@ -5,6 +5,7 @@
  * 1. Two-party distributed key generation (DKG) via in-process message exchange
  * 2. Two-party threshold signing with the generated keyshares
  * 3. Both parties produce matching signatures, with the ML-DSA-65 encoded sizes
+ * 4. Keyshares generated at ML-DSA-44 before ML-DSA-65 still sign at their own level
  *
  * Uses the MLDSA WASM library directly - no relay server needed.
  * Messages are exchanged synchronously between two sessions in-process.
@@ -12,7 +13,7 @@
 
 import { createPublicKey, verify } from 'node:crypto'
 
-import { mldsaLevel } from '@vultisig/core-mpc/mldsa/mldsaLevel'
+import { getMldsaLevelForPublicKey, mldsaKeygenLevel } from '@vultisig/core-mpc/mldsa/mldsaLevel'
 import initializeMldsa, { KeygenSession, Keyshare, SignSession } from '@vultisig/lib-mldsa/vs_wasm'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -70,7 +71,9 @@ function signWithRetry(
       const ksA = Keyshare.fromBytes(new Uint8Array(keyshareABytes))
       const ksB = Keyshare.fromBytes(new Uint8Array(keyshareBBytes))
 
-      const setupMsg = SignSession.setup(mldsaLevel, keyId, chainPath, messageHash, partyIds)
+      const level = getMldsaLevelForPublicKey(ksA.publicKey())
+      if (level === undefined) throw new Error('Unsupported MLDSA keyshare')
+      const setupMsg = SignSession.setup(level, keyId, chainPath, messageHash, partyIds)
 
       const sA = new SignSession(setupMsg, partyIds[0], ksA)
       const sB = new SignSession(setupMsg, partyIds[1], ksB)
@@ -104,7 +107,7 @@ describe('MLDSA (ML-DSA-65) Keygen & Signing', () => {
   beforeAll(async () => {
     await initializeMldsa()
 
-    const setupMsg = KeygenSession.setup(mldsaLevel, undefined, threshold, parties)
+    const setupMsg = KeygenSession.setup(mldsaKeygenLevel, undefined, threshold, parties)
     const sessionA = new KeygenSession(setupMsg, partyA)
     const sessionB = new KeygenSession(setupMsg, partyB)
 
@@ -144,7 +147,7 @@ describe('MLDSA (ML-DSA-65) Keygen & Signing', () => {
     const keyId = Buffer.from(keyIdHex, 'hex')
 
     // Verify setup message structure
-    const setupMsg = SignSession.setup(mldsaLevel, keyId, chainPath, messageHash, parties)
+    const setupMsg = SignSession.setup(mldsaKeygenLevel, keyId, chainPath, messageHash, parties)
     expect(setupMsg).toBeInstanceOf(Uint8Array)
 
     const extractedHash = SignSession.setupMessageHash(setupMsg)
@@ -302,5 +305,41 @@ describe('MLDSA (ML-DSA-65) Keygen & Signing', () => {
 
     console.log(`   Base64 keyshare round-trip + signing: OK`)
     console.log(`   Base64 keyshare A size: ${base64A.length} chars`)
+  })
+})
+
+describe('MLDSA legacy ML-DSA-44 keyshares', () => {
+  const parties = ['party-alpha', 'party-beta']
+
+  beforeAll(async () => {
+    await initializeMldsa()
+  })
+
+  it('should sign at ML-DSA-44, the level taken from the keyshare public key', () => {
+    const setupMsg = KeygenSession.setup(44, undefined, 2, parties)
+    const sessionA = new KeygenSession(setupMsg, parties[0])
+    const sessionB = new KeygenSession(setupMsg, parties[1])
+
+    const { aFinished, bFinished } = exchangeMessages(sessionA, sessionB, 200)
+    if (!aFinished || !bFinished) throw new Error('Keygen did not complete')
+
+    const keyshareA = sessionA.finish()
+    const keyshareB = sessionB.finish()
+
+    expect(keyshareA.publicKey()).toHaveLength(1312)
+    expect(getMldsaLevelForPublicKey(keyshareA.publicKey())).toBe(44)
+
+    const { sigA, sigB } = signWithRetry(
+      keyshareA.toBytes(),
+      keyshareB.toBytes(),
+      keyshareA.keyId(),
+      'm/44/0/0/0',
+      Buffer.alloc(32, 7),
+      parties
+    )
+
+    expect(Buffer.from(sigA).toString('hex')).toBe(Buffer.from(sigB).toString('hex'))
+    // ML-DSA-44 signatures are exactly 2420 bytes
+    expect(sigA).toHaveLength(2420)
   })
 })
