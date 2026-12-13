@@ -387,6 +387,7 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
       chainKeyShares: parsedVault.chainKeyShares,
       publicKeyMldsa: parsedVault.publicKeyMldsa,
       keyShareMldsa: parsedVault.keyShareMldsa,
+      legacyMldsa44: parsedVault.legacyMldsa44,
     }
 
     // Determine vault type

@@ -359,6 +359,9 @@ export class SecureVault extends VaultBase {
     if (parsedVault.keyShareMldsa) {
       this.coreVault.keyShareMldsa = parsedVault.keyShareMldsa
     }
+    if (parsedVault.legacyMldsa44) {
+      this.coreVault.legacyMldsa44 = parsedVault.legacyMldsa44
+    }
 
     // Emit unlocked event (even for unencrypted vaults, keyShares are now loaded)
     this.emit('unlocked', { vaultId: this.id })
