@@ -6,6 +6,7 @@
  */
 import { Buffer } from 'buffer'
 import { Chain } from '@vultisig/core-chain/Chain'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { initWasm, type WalletCore } from '@trustwallet/wallet-core'
 import { TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -21,8 +22,8 @@ describe('buildSimulateTxBytes (real WalletCore)', () => {
   beforeAll(async () => {
     walletCore = await initWasm()
 
-    const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)))
+    const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)))
     const publicKey = privateKey.getPublicKeySecp256k1(true)
     const recipientPublicKey = recipientPrivateKey.getPublicKeySecp256k1(true)
 

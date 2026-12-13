@@ -11,6 +11,7 @@ import {
 } from '@vultisig/core-mpc/types/vultisig/keysign/v1/blockchain_specific_pb'
 import { CoinSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/coin_pb'
 import { KeysignPayloadSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -125,7 +126,7 @@ describe('getCosmosFeeAmount', () => {
     const { CosmosIbcDenomTraceSchema } =
       await import('@vultisig/core-mpc/types/vultisig/keysign/v1/blockchain_specific_pb')
     const walletCore = await initWasm()
-    const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)))
     const publicKey = privateKey.getPublicKeySecp256k1(false)
     const sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.cosmos).description()
 
@@ -167,7 +168,7 @@ describe('getCosmosFeeAmount', () => {
 
     expect(signingInput.fee?.amounts?.[0]?.amount).toBe(displayedFee.toString())
     expect(displayedFee).toBe(2500n)
-    expect(signingInput.fee?.gas.toString()).toBe('400000')
+    expect(signingInput.fee?.gas?.toString()).toBe('400000')
   })
 
   it('reads the THORChain display fee from the keysign payload without a network lookup', () => {
@@ -228,7 +229,7 @@ describe('getCosmosFeeAmount', () => {
     const { initWasm } = await import('@trustwallet/wallet-core')
 
     const walletCore = await initWasm()
-    const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)))
     const publicKey = privateKey.getPublicKeySecp256k1(true)
     const sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.terra).description()
 
@@ -278,7 +279,7 @@ describe('getCosmosFeeAmount', () => {
     const { initWasm } = await import('@trustwallet/wallet-core')
 
     const walletCore = await initWasm()
-    const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)))
     const publicKey = privateKey.getPublicKeySecp256k1(true)
     const sender = walletCore.AnyAddress.createWithPublicKey(publicKey, walletCore.CoinType.terra).description()
 

@@ -1,6 +1,7 @@
 import { initWasm, type WalletCore } from '@trustwallet/wallet-core'
 import { Chain } from '@vultisig/core-chain/Chain'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { deriveAddressFromMnemonic } from './deriveAddressFromMnemonic'
@@ -21,7 +22,7 @@ beforeAll(async () => {
 })
 
 const getWalletCoreAddress = (chain: Chain) => {
-  const hdWallet = walletCore.HDWallet.createWithMnemonic(mnemonic, '')
+  const hdWallet = shouldBePresent(walletCore.HDWallet.createWithMnemonic(mnemonic, ''))
   try {
     return hdWallet.getAddressForCoin(getCoinType({ chain, walletCore }))
   } finally {
@@ -37,8 +38,8 @@ describe('deriveAddressFromMnemonic', () => {
     expect(address.startsWith('maya1')).toBe(true)
     expect(thorAddress.startsWith('thor1')).toBe(true)
 
-    const maya = walletCore.AnyAddress.createBech32(address, walletCore.CoinType.thorchain, 'maya')
-    const thor = walletCore.AnyAddress.createBech32(thorAddress, walletCore.CoinType.thorchain, 'thor')
+    const maya = shouldBePresent(walletCore.AnyAddress.createBech32(address, walletCore.CoinType.thorchain, 'maya'))
+    const thor = shouldBePresent(walletCore.AnyAddress.createBech32(thorAddress, walletCore.CoinType.thorchain, 'thor'))
     try {
       expect(maya.data()).toEqual(thor.data())
     } finally {

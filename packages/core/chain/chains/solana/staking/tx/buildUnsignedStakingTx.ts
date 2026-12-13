@@ -1,4 +1,5 @@
 import { TW, WalletCore } from '@trustwallet/wallet-core'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { Buffer } from 'buffer'
 import Long from 'long'
 
@@ -119,6 +120,6 @@ export const buildUnsignedStakingTx = ({
   // WalletCore emits base58 (the signing input never sets `txEncoding`).
   // Normalize to base64 — the encoding `SignSolana.rawTransactions` and the
   // raw-signing path consume.
-  const txBytes = walletCore.Base58.decodeNoCheck(output.encoded)
+  const txBytes = shouldBePresent(walletCore.Base58.decodeNoCheck(output.encoded), 'decoded Solana staking transaction')
   return Buffer.from(txBytes).toString('base64')
 }

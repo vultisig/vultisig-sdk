@@ -4,6 +4,7 @@ import { create } from '@bufbuild/protobuf'
 import { Chain } from '@vultisig/core-chain/Chain'
 import { getSuiTransactionDataDigest } from '@vultisig/core-chain/chains/sui/sign'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { initWasm, TW, type WalletCore } from '@trustwallet/wallet-core'
 import type { PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -63,7 +64,7 @@ const suiCoin = (id: string, balance: string, coinType = SUI_TYPE) =>
 
 beforeAll(async () => {
   walletCore = await initWasm()
-  const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
+  const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
   publicKey = privateKey.getPublicKeyEd25519()
   signer = walletCore.AnyAddress.createWithPublicKey(
     publicKey,
@@ -104,7 +105,7 @@ describe('getSuiSigningInputs — signSui (pre-built PTB)', () => {
   })
 
   it('compiles to a wallet-standard Ed25519 signature over the same bytes', async () => {
-    const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
     const [txInputData] = await getEncodedSigningInputs({
       keysignPayload: buildSignSuiPayload(),
       walletCore,
@@ -117,7 +118,7 @@ describe('getSuiSigningInputs — signSui (pre-built PTB)', () => {
     })
 
     // EdDSA 'raw' format uses canonical R || S byte order end to end.
-    const rawSignature = privateKey.sign(digest, walletCore.Curve.ed25519)
+    const rawSignature = shouldBePresent(privateKey.sign(digest, walletCore.Curve.ed25519))
     const signatures = {
       [hex(digest)]: {
         msg: '',

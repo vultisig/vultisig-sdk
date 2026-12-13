@@ -10,6 +10,7 @@ import {
 } from '@vultisig/core-mpc/types/vultisig/keysign/v1/blockchain_specific_pb'
 import { CoinSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/coin_pb'
 import { KeysignPayloadSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { getCosmosSigningInputs } from './index'
@@ -28,8 +29,8 @@ describe('getCosmosSigningInputs IBC transfer guards', () => {
   beforeAll(async () => {
     walletCore = await initWasm()
 
-    const privateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2))
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)))
+    const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(new Uint8Array(32).fill(2)))
     const publicKey = privateKey.getPublicKeySecp256k1(false)
     const recipientPublicKey = recipientPrivateKey.getPublicKeySecp256k1(false)
 
@@ -110,8 +111,8 @@ describe('getCosmosSigningInputs IBC transfer guards', () => {
     const transfer = input.messages[0].transferTokensMessage
     expect(transfer).toBeDefined()
     expect(transfer!.sourceChannel).toBe('channel-141')
-    expect(transfer!.timeoutTimestamp.toString()).toBe('1751328000000000000')
-    expect(transfer!.timeoutTimestamp.isZero()).toBe(false)
+    expect(shouldBePresent(transfer!.timeoutTimestamp).toString()).toBe('1751328000000000000')
+    expect(shouldBePresent(transfer!.timeoutTimestamp).isZero()).toBe(false)
     expect(input.memo).toBe('')
   })
 
@@ -226,7 +227,7 @@ describe('getCosmosSigningInputs IBC transfer guards', () => {
         walletCore,
       })
 
-      expect(input.fee?.gas.toString()).toBe('400000')
+      expect(input.fee?.gas?.toString()).toBe('400000')
       expect(input.fee?.amounts?.[0]?.amount).toBe('2500')
     })
 
@@ -243,7 +244,7 @@ describe('getCosmosSigningInputs IBC transfer guards', () => {
         walletCore,
       })
 
-      expect(input.fee?.gas.toString()).toBe('200000')
+      expect(input.fee?.gas?.toString()).toBe('200000')
       expect(input.fee?.amounts?.[0]?.amount).toBe('2500')
     })
 
@@ -274,7 +275,7 @@ describe('getCosmosSigningInputs IBC transfer guards', () => {
 
       const [input] = await getCosmosSigningInputs({ keysignPayload: plainSendPayload, walletCore })
 
-      expect(input.fee?.gas.toString()).toBe('200000')
+      expect(input.fee?.gas?.toString()).toBe('200000')
       expect(input.fee?.amounts?.[0]?.amount).toBe('2500')
     })
   })
