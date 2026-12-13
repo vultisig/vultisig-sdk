@@ -167,6 +167,16 @@ describe('generateClaimProof', () => {
     expect(result.tx_hash).toBe(validTxHash)
   })
 
+  it('accepts a boolean-typed broadcast flag', async () => {
+    const validTxHash = 'AB'.repeat(32)
+    mockFetch({ tx_hash: validTxHash })
+    const shouldBroadcast: boolean = Math.random() >= 0
+
+    const result = await generateClaimProof({ ...validInput, broadcast: shouldBroadcast })
+
+    expect(result).toEqual({ tx_hash: validTxHash })
+  })
+
   it('throws when tx_hash is present but not 64 hex chars', async () => {
     mockFetch({ ...validResponse, tx_hash: 'too-short' })
 

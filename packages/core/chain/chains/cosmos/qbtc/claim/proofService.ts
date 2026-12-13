@@ -121,6 +121,9 @@ export function generateClaimProof(input: GenerateClaimProofInput & { broadcast:
 export function generateClaimProof(
   input: GenerateClaimProofInput & { broadcast?: false }
 ): Promise<GenerateClaimProofResponse>
+export function generateClaimProof(
+  input: GenerateClaimProofInput
+): Promise<GenerateClaimProofResponse | { tx_hash: string }>
 export async function generateClaimProof({
   signature,
   bitcoinAddress,
