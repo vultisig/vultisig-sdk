@@ -39,6 +39,17 @@ export const getSolanaSendSigningInput = ({
     priorityFee ? BigInt(assertBoundedInt(priorityFee, 'uint64')) : 0n,
     BigInt(solanaConfig.priorityFeePrice)
   )
+  if (priorityFeePrice > BigInt(solanaConfig.maxPriorityFeePrice)) {
+    throw new Error(`Solana priority fee price ${priorityFeePrice} exceeds maximum ${solanaConfig.maxPriorityFeePrice}`)
+  }
+
+  const parsedComputeLimit = computeLimit ? parseNonNegativeBigInt(computeLimit) : BigInt(solanaConfig.priorityFeeLimit)
+  if (parsedComputeLimit > BigInt(solanaConfig.maxPriorityFeeLimit)) {
+    throw new Error(
+      `Solana compute unit limit ${parsedComputeLimit} exceeds maximum ${solanaConfig.maxPriorityFeeLimit}`
+    )
+  }
+  const priorityFeeLimit = Number(parsedComputeLimit)
 
   const amount = assertBoundedInt(parseNonNegativeBigInt(keysignPayload.toAmount).toString(), 'uint64')
   const sender = coin.address
@@ -105,7 +116,7 @@ export const getSolanaSendSigningInput = ({
       price: Long.fromString(priorityFeePrice.toString()),
     }),
     priorityFeeLimit: TW.Solana.Proto.PriorityFeeLimit.create({
-      limit: computeLimit ? Number(computeLimit) : solanaConfig.priorityFeeLimit,
+      limit: priorityFeeLimit,
     }),
     ...getSigningInputCoinSpecificFields(),
   })
