@@ -7047,7 +7047,7 @@ __metadata:
   dependencies:
     buffer: "npm:^6.0.3"
     long: "npm:^5.3.2"
-    tldts: "npm:^7.4.18"
+    tldts: "npm:^7.6.7"
     viem: "npm:^2.55.10"
   languageName: unknown
   linkType: soft
@@ -18848,21 +18848,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tldts-core@npm:^7.4.18":
-  version: 7.4.18
-  resolution: "tldts-core@npm:7.4.18"
-  checksum: 10c0/474fa18404d313b16b8fa339406607b3d295561d20d48d734b0faaf45abf77aede26ed680f62a7c777bb2a35ae25da4b2ca0cefce676b4c09ea8408a23ac7e3c
+"tldts-core@npm:^7.6.7":
+  version: 7.6.7
+  resolution: "tldts-core@npm:7.6.7"
+  checksum: 10c0/fdcb7cd7bed409d760e256be17ed2c8a0c9e29b1775eb78538bfbf9d7e712fd8fa9a517a42dfa7439c78a3f016331bb34895b37cde8bef67213a37ab05766160
   languageName: node
   linkType: hard
 
-"tldts@npm:^7.4.18":
-  version: 7.4.18
-  resolution: "tldts@npm:7.4.18"
+"tldts@npm:^7.6.7":
+  version: 7.6.7
+  resolution: "tldts@npm:7.6.7"
   dependencies:
-    tldts-core: "npm:^7.4.18"
+    tldts-core: "npm:^7.6.7"
   bin:
     tldts: bin/cli.js
-  checksum: 10c0/3e51339815c8679293ae8e84289ed5f96241075187573e84f37b2450315a7860bbcaf8125fba684f298b969bc6a8ae93c0e125be7feab7d1449d326e7cf815ec
+  checksum: 10c0/66c3a207b99f20cd4e8cc5f5e48efa2d0a95428c92b9c67ef509fabd9eec13e24b5c0f3dec2dcdf0656b96618af36e33b43d764405f4b3398b34cbb03e6f9b52
   languageName: node
   linkType: hard
 
