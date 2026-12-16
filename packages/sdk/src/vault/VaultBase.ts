@@ -13,6 +13,7 @@ import { Coin } from '@vultisig/core-chain/coin/Coin'
 import { getCoinValue } from '@vultisig/core-chain/coin/utils/getCoinValue'
 import { isFeeCoin } from '@vultisig/core-chain/coin/utils/isFeeCoin'
 import { signatureAlgorithms } from '@vultisig/core-chain/signing/SignatureAlgorithm'
+import { jupiterNativeSolInputReserveLamports } from '@vultisig/core-chain/swap/general/jupiter/config'
 import { getSwapDestinationAddress } from '@vultisig/core-chain/swap/keysign/getSwapDestinationAddress'
 import { getNativeSwapMinAmountIn } from '@vultisig/core-chain/swap/native/minimum/getNativeSwapMinAmountIn'
 import { getNativeSwapDecimals } from '@vultisig/core-chain/swap/native/utils/getNativeSwapDecimals'
@@ -2599,7 +2600,10 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
       }
     }
 
-    return { maxSwapable: getMaxValue(balance, fee) }
+    const inFlightReserve =
+      'general' in quote && quote.general.provider === 'jupiter' ? jupiterNativeSolInputReserveLamports : 0n
+
+    return { maxSwapable: getMaxValue(balance, fee + inFlightReserve) }
   }
 
   private async getRecommendedMinimumInSourceBaseUnits({
