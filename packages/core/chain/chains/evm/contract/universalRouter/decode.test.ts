@@ -2,7 +2,15 @@ import { AbiCoder, Interface } from 'ethers'
 import { describe, expect, it } from 'vitest'
 
 import { decodeUniversalRouterExecute, decodeUniversalRouterReview } from './decode'
-import { CONTRACT_BALANCE_SENTINEL, NATIVE_TOKEN_ADDRESS, URCommand, V4Action } from './opcodes'
+import {
+  CONTRACT_BALANCE_SENTINEL,
+  NATIVE_TOKEN_ADDRESS,
+  UNIVERSAL_ROUTER_ADDRESS_THIS,
+  UNIVERSAL_ROUTER_MSG_SENDER,
+  URCommand,
+  USE_RESOLVED_AMOUNT_SENTINEL,
+  V4Action,
+} from './opcodes'
 
 const coder = AbiCoder.defaultAbiCoder()
 const urInterface = new Interface(['function execute(bytes commands, bytes[] inputs, uint256 deadline)'])
@@ -441,11 +449,65 @@ describe('decodeUniversalRouterExecute', () => {
     const calldata = buildExecuteCalldata('0x02', [permitInput])
     expect(decodeUniversalRouterExecute(calldata)).toBeNull()
   })
+
+  it('does not treat command 0x40 as a V3 swap', () => {
+    const input = encodeV3Input({
+      recipient: RECIPIENT,
+      amountIn: 40n,
+      amountOutMin: 25n,
+      path: encodeV3Path([USDC, DAI], [500]),
+      payerIsUser: true,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(0x40), [input])
+    expect(decodeUniversalRouterExecute(calldata)).toBeNull()
+  })
+
+  it('does not publish a resolved sentinel as the swap size', () => {
+    const input = encodeV2Input({
+      recipient: RECIPIENT,
+      amountIn: USE_RESOLVED_AMOUNT_SENTINEL,
+      amountOutMin: 25n,
+      path: [USDC, DAI],
+      payerIsUser: true,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.V2_SWAP_EXACT_IN), [input])
+    expect(decodeUniversalRouterExecute(calldata)).toBeNull()
+  })
+
+  it('reads a V4 multi-hop swap that includes per-hop price limits', () => {
+    const pathKey = {
+      intermediateCurrency: USDC,
+      fee: 500,
+      tickSpacing: 10,
+      hooks: NATIVE_TOKEN_ADDRESS,
+      hookData: '0x',
+    }
+    const params = coder.encode(
+      [
+        'tuple(address currencyIn, tuple(address intermediateCurrency, uint24 fee, int24 tickSpacing, address hooks, bytes hookData)[] path, uint256[] minHopPriceX36, uint128 amountIn, uint128 amountOutMinimum)',
+      ],
+      [{ currencyIn: DAI, path: [pathKey], minHopPriceX36: [0n], amountIn: 9n, amountOutMinimum: 8n }]
+    )
+    const actions = '0x' + V4Action.SWAP_EXACT_IN.toString(16).padStart(2, '0')
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.V4_SWAP), [
+      coder.encode(['bytes', 'bytes[]'], [actions, [params]]),
+    ])
+    expect(decodeUniversalRouterExecute(calldata)).toEqual({
+      fromToken: DAI.toLowerCase(),
+      toToken: USDC.toLowerCase(),
+      amountIn: 9n,
+      amountOutMin: 8n,
+      isExactOut: false,
+    })
+  })
 })
 
+const addressRecipient = (address: string) => ({ kind: 'address' as const, address: address.toLowerCase() })
+const literal = (value: bigint) => ({ kind: 'literal' as const, value })
+
 describe('decodeUniversalRouterReview', () => {
-  it('shows the encoded payment recipient, asset, and amount', () => {
-    const payment = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 10_000n])
+  it('shows a router transfer without treating the amount as a user debit', () => {
+    const payment = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 10_000n]) + '00'.repeat(32)
     const calldata = buildExecuteCalldata(commandsFor(0x05), [payment])
     expect(decodeUniversalRouterReview(calldata)).toEqual({
       kind: 'decoded',
@@ -456,16 +518,40 @@ describe('decodeUniversalRouterReview', () => {
           action: {
             kind: 'payment',
             payment: 'transfer',
+            source: 'router',
             token: USDC.toLowerCase(),
-            recipient: RECIPIENT,
-            amount: 10_000n,
+            recipient: addressRecipient(RECIPIENT),
+            amount: literal(10_000n),
           },
         },
       ],
     })
   })
 
-  it('keeps each input-bearing command and duplicates in the signed order', () => {
+  it('names recipient sentinels and the contract-balance amount', () => {
+    const payment = coder.encode(
+      ['address', 'address', 'uint256'],
+      [USDC, UNIVERSAL_ROUTER_MSG_SENDER, CONTRACT_BALANCE_SENTINEL]
+    )
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.TRANSFER), [payment])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        {
+          action: {
+            recipient: { kind: 'msgSender' },
+            amount: { kind: 'contractBalance' },
+          },
+        },
+      ],
+    })
+    const routerPayment = coder.encode(['address', 'address', 'uint256'], [USDC, UNIVERSAL_ROUTER_ADDRESS_THIS, 1n])
+    const routerCall = buildExecuteCalldata(commandsFor(URCommand.TRANSFER), [routerPayment])
+    expect(decodeUniversalRouterReview(routerCall)).toMatchObject({
+      commands: [{ action: { recipient: { kind: 'router' }, amount: literal(1n) } }],
+    })
+  })
+
+  it('keeps wrap amounts and unwrap minimums distinct, including duplicates', () => {
     const calldata = buildExecuteCalldata(
       commandsFor(URCommand.WRAP_ETH, URCommand.UNWRAP_WETH, URCommand.UNWRAP_WETH),
       [encodeWrapEthInput(100n), encodeWrapEthInput(50n), encodeWrapEthInput(40n)]
@@ -473,14 +559,131 @@ describe('decodeUniversalRouterReview', () => {
     expect(decodeUniversalRouterReview(calldata)).toMatchObject({
       kind: 'decoded',
       commands: [
-        { action: { kind: 'payment', payment: 'wrap', amount: 100n } },
-        { action: { kind: 'payment', payment: 'unwrap', amount: 50n } },
-        { action: { kind: 'payment', payment: 'unwrap', amount: 40n } },
+        { action: { kind: 'payment', payment: 'wrap', source: 'router', amount: literal(100n) } },
+        { action: { kind: 'payment', payment: 'unwrap', source: 'router', amountMinimum: 50n } },
+        { action: { kind: 'payment', payment: 'unwrap', source: 'router', amountMinimum: 40n } },
       ],
     })
   })
 
-  it.each([0x40, 0x80 | 0x40, URCommand.V4_SWAP])('keeps unsupported command %s visible', opcode => {
+  it('reports a sweep minimum and a pay-portion in basis points', () => {
+    const sweep = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 0n])
+    const portion = coder.encode(['address', 'address', 'uint256'], [DAI, RECIPIENT, 10_000n])
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.SWEEP, URCommand.PAY_PORTION), [sweep, portion])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        { action: { payment: 'sweep', amountMinimum: 0n, source: 'router' } },
+        { action: { payment: 'payPortion', bips: 10_000n, source: 'router' } },
+      ],
+    })
+  })
+
+  it('shows a Permit2 pull as the user source, including a resolved amount', () => {
+    const pull = coder.encode(['address', 'address', 'uint160'], [USDC, RECIPIENT, USE_RESOLVED_AMOUNT_SENTINEL])
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.PERMIT2_TRANSFER_FROM), [pull])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        {
+          action: {
+            payment: 'permit2Transfer',
+            source: 'user',
+            token: USDC.toLowerCase(),
+            amount: { kind: 'resolved' },
+          },
+        },
+      ],
+    })
+  })
+
+  it('lists every Permit2 batch pull', () => {
+    const batch = coder.encode(
+      ['tuple(address from, address to, uint160 amount, address token)[]'],
+      [[{ from: RECIPIENT, to: UNIVERSAL_ROUTER_MSG_SENDER, amount: 7n, token: USDC }]]
+    )
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.PERMIT2_TRANSFER_FROM_BATCH), [batch])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        {
+          action: {
+            kind: 'permit2Batch',
+            source: 'user',
+            transfers: [
+              {
+                from: RECIPIENT.toLowerCase(),
+                token: USDC.toLowerCase(),
+                recipient: { kind: 'msgSender' },
+                amount: literal(7n),
+              },
+            ],
+          },
+        },
+      ],
+    })
+  })
+
+  it('lists a Permit2 allowance batch and a full-precision portion', () => {
+    const permit = coder.encode(
+      [
+        'tuple(tuple(address token, uint160 amount, uint48 expiration, uint48 nonce)[] details, address spender, uint256 sigDeadline)',
+        'bytes',
+      ],
+      [{ details: [{ token: USDC, amount: 9n, expiration: 4n, nonce: 5n }], spender: RECIPIENT, sigDeadline: 6n }, '0x']
+    )
+    const portion = coder.encode(['address', 'address', 'uint256'], [DAI, RECIPIENT, 10n ** 18n])
+    const unwrapExact = coder.encode(
+      ['address', 'uint256'],
+      [UNIVERSAL_ROUTER_MSG_SENDER, USE_RESOLVED_AMOUNT_SENTINEL]
+    )
+    const calldata = buildExecuteCalldata(
+      commandsFor(URCommand.PERMIT2_PERMIT_BATCH, URCommand.PAY_PORTION_FULL_PRECISION, URCommand.UNWRAP_WETH_EXACT),
+      [permit, portion, unwrapExact]
+    )
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        {
+          action: {
+            kind: 'permit2AllowanceBatch',
+            spender: addressRecipient(RECIPIENT),
+            sigDeadline: 6n,
+            details: [{ token: USDC.toLowerCase(), allowance: literal(9n), expiration: 4n, nonce: 5n }],
+          },
+        },
+        { action: { payment: 'payPortionFull', portion: 10n ** 18n } },
+        {
+          action: {
+            payment: 'unwrapExact',
+            recipient: { kind: 'msgSender' },
+            amount: { kind: 'resolved' },
+          },
+        },
+      ],
+    })
+  })
+
+  it('shows the Permit2 allowance instead of an unrecognized command', () => {
+    const permit = coder.encode(
+      ['address', 'uint160', 'uint48', 'uint48', 'address', 'uint256', 'bytes'],
+      [USDC, (1n << 160n) - 1n, 1n, 2n, RECIPIENT, 3n, '0xabcd']
+    )
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.PERMIT2_PERMIT), [permit])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        {
+          action: {
+            kind: 'permit2Allowance',
+            token: USDC.toLowerCase(),
+            spender: addressRecipient(RECIPIENT),
+            allowance: { kind: 'unlimited' },
+            expiration: 1n,
+            nonce: 2n,
+            sigDeadline: 3n,
+          },
+        },
+      ],
+    })
+  })
+
+  it.each([0x40, 0x80 | 0x40])('keeps a non-Across command %s unrecognized', opcode => {
     const calldata = buildExecuteCalldata(commandsFor(opcode), ['0x'])
     expect(decodeUniversalRouterReview(calldata)).toEqual({
       kind: 'decoded',
@@ -492,6 +695,49 @@ describe('decodeUniversalRouterReview', () => {
         },
       ],
     })
+  })
+
+  it('decodes an Across deposit instead of aliasing command 0x40 to a swap', () => {
+    const deposit = coder.encode(
+      [
+        'tuple(address depositor, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, address exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes message, bool useNative)',
+      ],
+      [
+        {
+          depositor: RECIPIENT,
+          recipient: '0x2222222222222222222222222222222222222222',
+          inputToken: USDC,
+          outputToken: NATIVE_TOKEN_ADDRESS,
+          inputAmount: CONTRACT_BALANCE_SENTINEL,
+          outputAmount: 50n,
+          destinationChainId: 10n,
+          exclusiveRelayer: NATIVE_TOKEN_ADDRESS,
+          quoteTimestamp: 1,
+          fillDeadline: 2,
+          exclusivityDeadline: 3,
+          message: '0x',
+          useNative: false,
+        },
+      ]
+    )
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.ACROSS_V4_DEPOSIT_V3), [deposit])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        {
+          opcode: 0x40,
+          action: {
+            kind: 'acrossDeposit',
+            depositor: RECIPIENT.toLowerCase(),
+            inputToken: USDC.toLowerCase(),
+            inputAmount: { kind: 'contractBalance' },
+            outputAmount: 50n,
+            destinationChainId: 10n,
+            useNative: false,
+          },
+        },
+      ],
+    })
+    expect(decodeUniversalRouterExecute(calldata)).toBeNull()
   })
 
   it('reports a malformed execute separately from unrelated calldata', () => {
@@ -515,9 +761,77 @@ describe('decodeUniversalRouterReview', () => {
         {
           action: {
             kind: 'swap',
-            recipient: RECIPIENT,
-            payerIsUser: true,
-            swap: { fromToken: USDC.toLowerCase(), toToken: DAI.toLowerCase(), amountIn: 40n, amountOutMin: 25n },
+            swap: {
+              protocol: 'v2',
+              recipient: addressRecipient(RECIPIENT),
+              payer: 'user',
+              fromToken: USDC.toLowerCase(),
+              toToken: DAI.toLowerCase(),
+              amountIn: literal(40n),
+              amountOutMin: literal(25n),
+            },
+          },
+        },
+      ],
+    })
+  })
+
+  it('reads a V4 swap together with its settle payer and take recipient', () => {
+    const poolKey = {
+      currency0: DAI,
+      currency1: USDC,
+      fee: 500,
+      tickSpacing: 10,
+      hooks: NATIVE_TOKEN_ADDRESS,
+    }
+    const swapParams = coder.encode(
+      [
+        'tuple(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) poolKey, bool zeroForOne, uint128 amountIn, uint128 amountOutMinimum, uint256 minHopPriceX36, bytes hookData)',
+      ],
+      [{ poolKey, zeroForOne: true, amountIn: 5n, amountOutMinimum: 4n, minHopPriceX36: 0n, hookData: '0x' }]
+    )
+    const settle = coder.encode(['address', 'uint256', 'bool'], [DAI, 5n, false])
+    const take = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 4n])
+    const actions =
+      '0x' +
+      [V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SETTLE, V4Action.TAKE]
+        .map(action => action.toString(16).padStart(2, '0'))
+        .join('')
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.V4_SWAP), [
+      coder.encode(['bytes', 'bytes[]'], [actions, [swapParams, settle, take]]),
+    ])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        {
+          action: {
+            kind: 'swap',
+            swap: {
+              protocol: 'v4',
+              fromToken: DAI.toLowerCase(),
+              toToken: USDC.toLowerCase(),
+              amountIn: literal(5n),
+              amountOutMin: literal(4n),
+              payer: 'router',
+              recipient: addressRecipient(RECIPIENT),
+            },
+          },
+        },
+      ],
+    })
+  })
+
+  it('reviews the commands nested in a sub-plan', () => {
+    const nestedCommands = commandsFor(URCommand.TRANSFER)
+    const nestedInput = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 3n])
+    const subPlan = coder.encode(['bytes', 'bytes[]'], [nestedCommands, [nestedInput]])
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.EXECUTE_SUB_PLAN), [subPlan])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        {
+          opcode: URCommand.EXECUTE_SUB_PLAN,
+          action: {
+            kind: 'subPlan',
+            commands: [{ opcode: URCommand.TRANSFER, action: { payment: 'transfer', amount: literal(3n) } }],
           },
         },
       ],

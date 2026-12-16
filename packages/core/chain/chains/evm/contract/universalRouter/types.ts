@@ -22,17 +22,141 @@ export type UniversalRouterSwapIntent = {
   isExactOut: boolean
 }
 
-export type UniversalRouterPaymentKind = 'transfer' | 'permit2Transfer' | 'sweep' | 'payPortion' | 'wrap' | 'unwrap'
+/**
+ * Recipient written in a command the router rewrites before paying.
+ * `address` is the lowercase encoded address when it is not one of those sentinels.
+ * `unspecified` means the command names a swap but no take action names the output recipient.
+ */
+export type UniversalRouterRecipient =
+  | { kind: 'msgSender' }
+  | { kind: 'router' }
+  | { kind: 'address'; address: string }
+  | { kind: 'unspecified' }
+
+/**
+ * An exact amount field.
+ * `contractBalance` is the router balance sentinel (`1 << 255`).
+ * `resolved` is `uint128` max, which the router replaces with the RESOLVE register.
+ * `openDelta` is a zero V4 specified amount, which means the pool manager's open credit or debt.
+ * Minimums, caps, and portions are not represented by this type.
+ */
+export type UniversalRouterAmount =
+  | { kind: 'literal'; value: bigint }
+  | { kind: 'contractBalance' }
+  | { kind: 'resolved' }
+  | { kind: 'openDelta' }
+
+/** Permit2 allowance. `unlimited` is `uint160` max. */
+export type UniversalRouterAllowance = { kind: 'literal'; value: bigint } | { kind: 'unlimited' }
+
+export type UniversalRouterPayer = 'user' | 'router' | 'unspecified'
+
+/**
+ * One swap command. `amountIn` is the exact input or, for exact-out, the input
+ * maximum. `amountOutMin` is the output floor or, for exact-out, the exact output.
+ */
+export type UniversalRouterReviewedSwap = {
+  protocol: 'v2' | 'v3' | 'v4'
+  fromToken: string
+  toToken: string
+  amountIn: UniversalRouterAmount
+  amountOutMin: UniversalRouterAmount
+  isExactOut: boolean
+  recipient: UniversalRouterRecipient
+  payer: UniversalRouterPayer
+}
+
+export type UniversalRouterPermit2Pull = {
+  /** Encoded owner. The router requires this to be the caller and does not rewrite sentinels. */
+  from: string
+  token: string
+  recipient: UniversalRouterRecipient
+  amount: UniversalRouterAmount
+}
+
+export type UniversalRouterPermitDetails = {
+  token: string
+  allowance: UniversalRouterAllowance
+  expiration: bigint
+  nonce: bigint
+}
 
 export type UniversalRouterReviewAction =
-  | { kind: 'swap'; swap: UniversalRouterSwapIntent; recipient: string; payerIsUser: boolean }
+  | { kind: 'swap'; swap: UniversalRouterReviewedSwap }
   | {
       kind: 'payment'
-      payment: UniversalRouterPaymentKind
+      payment: 'permit2Transfer'
+      /** Pulls the caller's tokens through Permit2. */
+      source: 'user'
       token: string
-      recipient: string
-      amount: bigint
+      recipient: UniversalRouterRecipient
+      amount: UniversalRouterAmount
     }
+  | {
+      kind: 'payment'
+      payment: 'transfer' | 'wrap' | 'unwrapExact'
+      /** Moves tokens or ETH already held by the router. */
+      source: 'router'
+      token: string
+      recipient: UniversalRouterRecipient
+      amount: UniversalRouterAmount
+    }
+  | {
+      kind: 'payment'
+      payment: 'sweep' | 'unwrap'
+      /** Sends the router's entire balance when it is at least `amountMinimum`. */
+      source: 'router'
+      token: string
+      recipient: UniversalRouterRecipient
+      amountMinimum: bigint
+    }
+  | {
+      kind: 'payment'
+      payment: 'payPortion'
+      /** Sends `bips` / 10_000 of the router's token balance. */
+      source: 'router'
+      token: string
+      recipient: UniversalRouterRecipient
+      bips: bigint
+    }
+  | {
+      kind: 'payment'
+      payment: 'payPortionFull'
+      /** Sends `portion` / 10^18 of the router's token balance. */
+      source: 'router'
+      token: string
+      recipient: UniversalRouterRecipient
+      portion: bigint
+    }
+  | { kind: 'permit2Batch'; source: 'user'; transfers: UniversalRouterPermit2Pull[] }
+  | {
+      kind: 'permit2Allowance'
+      token: string
+      spender: UniversalRouterRecipient
+      allowance: UniversalRouterAllowance
+      expiration: bigint
+      nonce: bigint
+      sigDeadline: bigint
+    }
+  | {
+      kind: 'permit2AllowanceBatch'
+      spender: UniversalRouterRecipient
+      sigDeadline: bigint
+      details: UniversalRouterPermitDetails[]
+    }
+  | {
+      kind: 'acrossDeposit'
+      depositor: string
+      recipient: string
+      inputToken: string
+      outputToken: string
+      inputAmount: UniversalRouterAmount
+      outputAmount: bigint
+      destinationChainId: bigint
+      useNative: boolean
+    }
+  | { kind: 'resolve'; resolver: string }
+  | { kind: 'subPlan'; commands: UniversalRouterReviewCommand[] }
   | { kind: 'unrecognized' }
 
 export type UniversalRouterReviewCommand = {

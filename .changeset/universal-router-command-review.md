@@ -3,4 +3,4 @@
 '@vultisig/sdk': patch
 ---
 
-Expose a command-level Universal Router decoder for transaction approval screens. It includes payment amounts and recipients and identifies commands that need further review.
+Expose command-level Universal Router review data for approval screens. Payment amounts distinguish literal values from router-balance, resolved, and open-delta sentinels, and the summary uses the same 7-bit command mask as the review.
