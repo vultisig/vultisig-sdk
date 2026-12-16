@@ -23,6 +23,7 @@ import { TW, initWasm, type WalletCore } from '@trustwallet/wallet-core'
 import { Chain } from '@vultisig/core-chain/Chain'
 import { buildSignBitcoinFromPsbt } from '@vultisig/core-chain/chains/utxo/tx/buildSignBitcoinFromPsbt'
 import { getTwPublicKeyType } from '@vultisig/core-chain/publicKey/tw/getTwPublicKeyType'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { decodeSigningOutput } from '@vultisig/core-chain/tw/signingOutput'
 import { selectEncodedBytes } from '@vultisig/core-chain/tx/broadcast/resolvers/utxo'
 import { getTxHash } from '@vultisig/core-chain/tx/hash'
@@ -77,9 +78,11 @@ describe('compileSignBitcoinTx', () => {
     const der = encodeDERSignature(compact.subarray(0, 32), compact.subarray(32, 64))
     const derHex = Buffer.from(der).toString('hex')
 
-    const twPublicKey = walletCore.PublicKey.createWithData(
-      new Uint8Array(TEST_PUBKEY),
-      getTwPublicKeyType({ walletCore, chain: Chain.Bitcoin })
+    const twPublicKey = shouldBePresent(
+      walletCore.PublicKey.createWithData(
+        new Uint8Array(TEST_PUBKEY),
+        getTwPublicKeyType({ walletCore, chain: Chain.Bitcoin })
+      )
     )
 
     const compiled = compileSignBitcoinTx(
@@ -163,9 +166,11 @@ describe('compileSignBitcoinTx', () => {
     const compact = ecc.sign(hash, privKey)
     const der = encodeDERSignature(compact.subarray(0, 32), compact.subarray(32, 64))
 
-    const twPublicKey = walletCore.PublicKey.createWithData(
-      new Uint8Array(TEST_PUBKEY),
-      getTwPublicKeyType({ walletCore, chain: Chain.Bitcoin })
+    const twPublicKey = shouldBePresent(
+      walletCore.PublicKey.createWithData(
+        new Uint8Array(TEST_PUBKEY),
+        getTwPublicKeyType({ walletCore, chain: Chain.Bitcoin })
+      )
     )
 
     const compiled = compileTx({

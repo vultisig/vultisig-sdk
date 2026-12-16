@@ -13,6 +13,7 @@ import { Coin } from '@vultisig/core-chain/coin/Coin'
 import { getCoinValue } from '@vultisig/core-chain/coin/utils/getCoinValue'
 import { isFeeCoin } from '@vultisig/core-chain/coin/utils/isFeeCoin'
 import { signatureAlgorithms } from '@vultisig/core-chain/signing/SignatureAlgorithm'
+import { jupiterNativeSolInputReserveLamports } from '@vultisig/core-chain/swap/general/jupiter/config'
 import { getSwapDestinationAddress } from '@vultisig/core-chain/swap/keysign/getSwapDestinationAddress'
 import { getNativeSwapMinAmountIn } from '@vultisig/core-chain/swap/native/minimum/getNativeSwapMinAmountIn'
 import { getNativeSwapDecimals } from '@vultisig/core-chain/swap/native/utils/getNativeSwapDecimals'
@@ -101,6 +102,7 @@ import { TransactionBuilder } from './services/TransactionBuilder'
 import type { SwapPrepareResult, SwapQuoteBase, SwapQuoteParams, SwapQuoteResult, SwapTxParams } from './swap-types'
 import { type ResolvedTokenInfo, resolveTokenRef, resolveTokenRefId } from './tokenRef'
 import { canonicalizeVaultData } from './utils/canonicalizeVaultData'
+import { toSupportedChains } from './utils/toSupportedChains'
 import { VaultConflictError, VaultError, VaultErrorCode } from './VaultError'
 import { VaultConfig } from './VaultServices'
 
@@ -205,20 +207,6 @@ async function withStorageWriteLock<T>(storage: Storage, key: string, operation:
 
   return result
 }
-
-const supportedChains = new Set<string>(Object.values(Chain))
-
-/**
- * Narrows persisted `VaultData.chains` (an unvalidated `string[]`) to chains this
- * build still supports, dropping any the SDK has since removed.
- *
- * Without this, a chain retired from {@link Chain} survives in storage and is cast
- * straight back into `_userChains`, where every registry lookup keyed on it
- * (`chainFeeCoin`, `cosmosRpcUrl`, `chainRegistry`, …) yields `undefined` and
- * throws at the point of use rather than being ignored here.
- */
-const toSupportedChains = (chains: readonly string[]): Chain[] =>
-  chains.filter((chain): chain is Chain => supportedChains.has(chain))
 
 /**
  * VaultBase - Abstract base class for all vault types
@@ -2612,7 +2600,10 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
       }
     }
 
-    return { maxSwapable: getMaxValue(balance, fee) }
+    const inFlightReserve =
+      'general' in quote && quote.general.provider === 'jupiter' ? jupiterNativeSolInputReserveLamports : 0n
+
+    return { maxSwapable: getMaxValue(balance, fee + inFlightReserve) }
   }
 
   private async getRecommendedMinimumInSourceBaseUnits({

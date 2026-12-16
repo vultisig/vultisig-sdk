@@ -3,6 +3,7 @@ import { Chain } from '@vultisig/core-chain/Chain'
 import { getChainKind } from '@vultisig/core-chain/ChainKind'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
 import { signatureAlgorithms } from '@vultisig/core-chain/signing/SignatureAlgorithm'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { match } from '@vultisig/lib-utils/match'
 
 import { getCardanoPublicKeyData } from './cardano'
@@ -86,7 +87,7 @@ export const getPublicKey = ({ chain, walletCore, hexChainCode, publicKeys, chai
         })
       : Buffer.from(derivedPublicKey, 'hex')
 
-  const pubkey = walletCore.PublicKey.createWithData(publicKeyData, publicKeyType)
+  const pubkey = shouldBePresent(walletCore.PublicKey.createWithData(publicKeyData, publicKeyType), 'public key')
 
   if (coinType == walletCore.CoinType.tron) {
     try {
