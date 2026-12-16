@@ -1,7 +1,7 @@
 import { AbiCoder, Interface } from 'ethers'
 import { describe, expect, it } from 'vitest'
 
-import { decodeUniversalRouterExecute } from './decode'
+import { decodeUniversalRouterExecute, decodeUniversalRouterReview } from './decode'
 import { CONTRACT_BALANCE_SENTINEL, NATIVE_TOKEN_ADDRESS, URCommand, V4Action } from './opcodes'
 
 const coder = AbiCoder.defaultAbiCoder()
@@ -440,5 +440,87 @@ describe('decodeUniversalRouterExecute', () => {
     const permitInput = coder.encode(['address', 'address', 'uint160'], [USDC, RECIPIENT, 1n])
     const calldata = buildExecuteCalldata('0x02', [permitInput])
     expect(decodeUniversalRouterExecute(calldata)).toBeNull()
+  })
+})
+
+describe('decodeUniversalRouterReview', () => {
+  it('shows the encoded payment recipient, asset, and amount', () => {
+    const payment = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 10_000n])
+    const calldata = buildExecuteCalldata(commandsFor(0x05), [payment])
+    expect(decodeUniversalRouterReview(calldata)).toEqual({
+      kind: 'decoded',
+      commands: [
+        {
+          opcode: 0x05,
+          allowRevert: false,
+          action: {
+            kind: 'payment',
+            payment: 'transfer',
+            token: USDC.toLowerCase(),
+            recipient: RECIPIENT,
+            amount: 10_000n,
+          },
+        },
+      ],
+    })
+  })
+
+  it('keeps each input-bearing command and duplicates in the signed order', () => {
+    const calldata = buildExecuteCalldata(
+      commandsFor(URCommand.WRAP_ETH, URCommand.UNWRAP_WETH, URCommand.UNWRAP_WETH),
+      [encodeWrapEthInput(100n), encodeWrapEthInput(50n), encodeWrapEthInput(40n)]
+    )
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      kind: 'decoded',
+      commands: [
+        { action: { kind: 'payment', payment: 'wrap', amount: 100n } },
+        { action: { kind: 'payment', payment: 'unwrap', amount: 50n } },
+        { action: { kind: 'payment', payment: 'unwrap', amount: 40n } },
+      ],
+    })
+  })
+
+  it.each([0x40, 0x80 | 0x40, URCommand.V4_SWAP])('keeps unsupported command %s visible', opcode => {
+    const calldata = buildExecuteCalldata(commandsFor(opcode), ['0x'])
+    expect(decodeUniversalRouterReview(calldata)).toEqual({
+      kind: 'decoded',
+      commands: [
+        {
+          opcode: opcode & 0x7f,
+          allowRevert: (opcode & 0x80) !== 0,
+          action: { kind: 'unrecognized' },
+        },
+      ],
+    })
+  })
+
+  it('reports a malformed execute separately from unrelated calldata', () => {
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.WRAP_ETH), [])
+    expect(decodeUniversalRouterReview(calldata)).toEqual({ kind: 'invalid' })
+    expect(decodeUniversalRouterReview('0xdeadbeef')).toBeNull()
+  })
+
+  it('preserves routing and amount bounds for an ordinary swap', () => {
+    const input = encodeV2Input({
+      recipient: RECIPIENT,
+      amountIn: 40n,
+      amountOutMin: 25n,
+      path: [USDC, DAI],
+      payerIsUser: true,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.V2_SWAP_EXACT_IN), [input])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      kind: 'decoded',
+      commands: [
+        {
+          action: {
+            kind: 'swap',
+            recipient: RECIPIENT,
+            payerIsUser: true,
+            swap: { fromToken: USDC.toLowerCase(), toToken: DAI.toLowerCase(), amountIn: 40n, amountOutMin: 25n },
+          },
+        },
+      ],
+    })
   })
 })

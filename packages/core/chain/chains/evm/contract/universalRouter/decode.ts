@@ -1,20 +1,22 @@
-import { AbiCoder, getBytes, hexlify, Interface } from 'ethers'
+import { AbiCoder, getBytes, hexlify, id, Interface } from 'ethers'
 
 import { COMMAND_TYPE_MASK, CONTRACT_BALANCE_SENTINEL, NATIVE_TOKEN_ADDRESS, URCommand, V4Action } from './opcodes'
-import { UniversalRouterSwapIntent } from './types'
+import {
+  UniversalRouterPaymentKind,
+  UniversalRouterReview,
+  UniversalRouterReviewAction,
+  UniversalRouterSwapIntent,
+} from './types'
 
 /**
  * Universal Router exposes two `execute` variants — one with a deadline and
  * one without. Both take `(bytes commands, bytes[] inputs)` as the first two
  * arguments, which is all we need to decode swap intent.
  */
-const UR_ABI = [
-  'function execute(bytes commands, bytes[] inputs, uint256 deadline)',
-  'function execute(bytes commands, bytes[] inputs)',
-]
-
+const executeSignatures = ['execute(bytes,bytes[],uint256)', 'execute(bytes,bytes[])']
+const executeSelectors = new Set(executeSignatures.map(signature => id(signature).slice(0, 10)))
 const coder = AbiCoder.defaultAbiCoder()
-const urInterface = new Interface(UR_ABI)
+const urInterface = new Interface(executeSignatures.map(signature => `function ${signature}`))
 
 type SwapEntry = {
   fromToken: string
@@ -22,6 +24,11 @@ type SwapEntry = {
   amountIn: bigint
   amountOutMin: bigint
   isExactOut: boolean
+}
+
+type ClassicSwapEntry = SwapEntry & {
+  recipient: string
+  payerIsUser: boolean
 }
 
 type SwapCommandState = {
@@ -58,15 +65,23 @@ const safeDecode = <T>(fn: () => T): T | null => {
   }
 }
 
-const decodeV2Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
+const decodeV2Swap = (input: string, isExactOut: boolean): ClassicSwapEntry | null => {
   const decoded = safeDecode(() => coder.decode(['address', 'uint256', 'uint256', 'address[]', 'bool'], input))
   if (!decoded) return null
-  const [, amountA, amountB, path] = decoded as unknown as [string, bigint, bigint, string[], boolean]
+  const [recipient, amountA, amountB, path, payerIsUser] = decoded as unknown as [
+    string,
+    bigint,
+    bigint,
+    string[],
+    boolean,
+  ]
+  const routing = { recipient: normalize(recipient), payerIsUser }
   if (!Array.isArray(path) || path.length < 2) return null
   const fromToken = normalize(path[0])
   const toToken = normalize(path[path.length - 1])
   return isExactOut
     ? {
+        ...routing,
         fromToken,
         toToken,
         amountIn: amountB,
@@ -74,6 +89,7 @@ const decodeV2Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
         isExactOut: true,
       }
     : {
+        ...routing,
         fromToken,
         toToken,
         amountIn: amountA,
@@ -82,10 +98,18 @@ const decodeV2Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
       }
 }
 
-const decodeV3Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
+const decodeV3Swap = (input: string, isExactOut: boolean): ClassicSwapEntry | null => {
   const decoded = safeDecode(() => coder.decode(['address', 'uint256', 'uint256', 'bytes', 'bool'], input))
   if (!decoded) return null
-  const [, amountA, amountB, path] = decoded as unknown as [string, bigint, bigint, string, boolean]
+  const [recipient, amountA, amountB, path, payerIsUser] = decoded as unknown as [
+    string,
+    bigint,
+    bigint,
+    string,
+    boolean,
+  ]
+  const routing = { recipient: normalize(recipient), payerIsUser }
+  if (path.length < 88 || (path.length - 42) % 46 !== 0) return null
   const fromToken = firstAddressInV3Path(path)
   const toToken = lastAddressInV3Path(path)
   if (!fromToken || !toToken) return null
@@ -94,6 +118,7 @@ const decodeV3Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
   // the user's perspective.
   if (isExactOut) {
     return {
+      ...routing,
       fromToken: toToken,
       toToken: fromToken,
       amountIn: amountB,
@@ -102,6 +127,7 @@ const decodeV3Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
     }
   }
   return {
+    ...routing,
     fromToken,
     toToken,
     amountIn: amountA,
@@ -258,14 +284,13 @@ const decodeWrapEth = (input: string): bigint | null => {
   return amount
 }
 
-type SwapCommandDecoder = (input: string) => SwapEntry | null
+type ClassicSwapCommandDecoder = (input: string) => ClassicSwapEntry | null
 
-const SWAP_COMMAND_DECODERS: Partial<Record<number, SwapCommandDecoder>> = {
+const CLASSIC_SWAP_COMMAND_DECODERS: Partial<Record<number, ClassicSwapCommandDecoder>> = {
   [URCommand.V2_SWAP_EXACT_IN]: input => decodeV2Swap(input, false),
   [URCommand.V2_SWAP_EXACT_OUT]: input => decodeV2Swap(input, true),
   [URCommand.V3_SWAP_EXACT_IN]: input => decodeV3Swap(input, false),
   [URCommand.V3_SWAP_EXACT_OUT]: input => decodeV3Swap(input, true),
-  [URCommand.V4_SWAP]: decodeV4SwapInput,
 }
 
 const createSwapCommandState = (): SwapCommandState => ({
@@ -276,7 +301,7 @@ const createSwapCommandState = (): SwapCommandState => ({
 })
 
 const applySwapCommand = (state: SwapCommandState, command: number, input: string): void => {
-  const decodeSwap = SWAP_COMMAND_DECODERS[command]
+  const decodeSwap = command === URCommand.V4_SWAP ? decodeV4SwapInput : CLASSIC_SWAP_COMMAND_DECODERS[command]
   if (decodeSwap) {
     state.sawKnownCommand = true
     const entry = decodeSwap(input)
@@ -393,5 +418,74 @@ export const decodeUniversalRouterExecute = (calldata: string): UniversalRouterS
     amountIn: intent.amountIn,
     amountOutMin: intent.amountOutMin,
     isExactOut: intent.isExactOut,
+  }
+}
+
+const paymentKinds: Partial<Record<number, UniversalRouterPaymentKind>> = {
+  0x02: 'permit2Transfer',
+  0x04: 'sweep',
+  0x05: 'transfer',
+  0x06: 'payPortion',
+  [URCommand.WRAP_ETH]: 'wrap',
+  [URCommand.UNWRAP_WETH]: 'unwrap',
+}
+
+const decodePayment = (payment: UniversalRouterPaymentKind, input: string): UniversalRouterReviewAction => {
+  const isNativeConversion = payment === 'wrap' || payment === 'unwrap'
+  const amountType = payment === 'permit2Transfer' ? 'uint160' : 'uint256'
+  const fields = isNativeConversion ? ['address', amountType] : ['address', 'address', amountType]
+  // A supported payment has exactly these static ABI fields.
+  if (getBytes(input).length !== fields.length * 32) return { kind: 'unrecognized' }
+
+  const decoded = coder.decode(fields, input)
+  const [token, recipient, amount] = isNativeConversion
+    ? [NATIVE_TOKEN_ADDRESS, decoded[0], decoded[1]]
+    : [decoded[0], decoded[1], decoded[2]]
+  return { kind: 'payment', payment, token: normalize(token), recipient: normalize(recipient), amount }
+}
+
+const decodeReviewAction = (opcode: number, input: string): UniversalRouterReviewAction => {
+  const decodeSwap = CLASSIC_SWAP_COMMAND_DECODERS[opcode]
+  if (decodeSwap) {
+    const entry = decodeSwap(input)
+    if (entry) {
+      const { recipient, payerIsUser, ...swap } = entry
+      return { kind: 'swap', swap, recipient, payerIsUser }
+    }
+  }
+
+  const payment = paymentKinds[opcode]
+  return payment ? decodePayment(payment, input) : { kind: 'unrecognized' }
+}
+
+/**
+ * Reads the commands submitted to Universal Router execute. Amounts are the
+ * encoded parameters. Unsupported or opaque actions remain visible as commands.
+ */
+export const decodeUniversalRouterReview = (calldata: string): UniversalRouterReview | null => {
+  if (!executeSelectors.has(calldata.slice(0, 10).toLowerCase())) return null
+
+  const execute = safeDecode(() => {
+    const parsed = urInterface.parseTransaction({ data: calldata })
+    if (!parsed) return null
+    const commands = getBytes(parsed.args[0])
+    const inputs: readonly string[] = parsed.args[1]
+    if (commands.length !== inputs.length) return null
+    return { commands, inputs }
+  })
+  if (!execute) return { kind: 'invalid' }
+
+  return {
+    kind: 'decoded',
+    commands: Array.from(execute.commands, (command, index) => {
+      // Preserve the full identifier for newer router versions. Unknown
+      // commands must never alias a supported operation.
+      const opcode = command & 0x7f
+      return {
+        opcode,
+        allowRevert: (command & 0x80) !== 0,
+        action: safeDecode(() => decodeReviewAction(opcode, execute.inputs[index])) ?? { kind: 'unrecognized' },
+      }
+    }),
   }
 }

@@ -21,3 +21,24 @@ export type UniversalRouterSwapIntent = {
   amountOutMin: bigint
   isExactOut: boolean
 }
+
+export type UniversalRouterPaymentKind = 'transfer' | 'permit2Transfer' | 'sweep' | 'payPortion' | 'wrap' | 'unwrap'
+
+export type UniversalRouterReviewAction =
+  | { kind: 'swap'; swap: UniversalRouterSwapIntent; recipient: string; payerIsUser: boolean }
+  | {
+      kind: 'payment'
+      payment: UniversalRouterPaymentKind
+      token: string
+      recipient: string
+      amount: bigint
+    }
+  | { kind: 'unrecognized' }
+
+export type UniversalRouterReviewCommand = {
+  opcode: number
+  allowRevert: boolean
+  action: UniversalRouterReviewAction
+}
+
+export type UniversalRouterReview = { kind: 'invalid' } | { kind: 'decoded'; commands: UniversalRouterReviewCommand[] }
