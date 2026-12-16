@@ -583,6 +583,14 @@ describe('getSuiAddressBalanceSendSignData', () => {
     expect(Transaction.from(fromBase64(unsignedTxMsg(result))).getData().gasData.budget).toBe('2500000')
   })
 
+  it('rejects instead of signing the unsimulated draft when the transport fallback exceeds headroom', async () => {
+    holdWallet({ [suiType]: { coins: [], addressBalance: 3_500_000n } })
+    client.simulateTransaction.mockRejectedValue(Object.assign(new Error('fetch failed'), { code: 'INTERNAL' }))
+
+    await expect(getSuiAddressBalanceSendSignData(sendPayload({ amount: '1000000' }))).rejects.toThrow(notEnoughFunds)
+    expect(client.simulateTransaction).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects a transfer the chain refuses in simulation', async () => {
     holdWallet({ [suiType]: { coins: [], addressBalance: 10n * gasBudget } })
     client.simulateTransaction.mockResolvedValue({

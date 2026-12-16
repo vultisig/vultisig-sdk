@@ -168,7 +168,12 @@ export const planSuiAddressBalanceSend = ({
 // gRPC reports "InsufficientGas", GraphQL "Insufficient Gas."
 const suiInsufficientGasMessage = /^Insufficient ?Gas\.?$/
 
-type SimulatedGasBudget = { budget: bigint; underBudgeted: boolean }
+type SimulatedGasBudget = {
+  budget: bigint
+  /** The transaction simulated cleanly at the budget it was built with. */
+  succeeded: boolean
+  underBudgeted: boolean
+}
 
 const getSimulatedGasBudget = (simulation: SuiTransactionResultLike, simulatedBudget: bigint): SimulatedGasBudget => {
   const transaction = getSuiResultTransaction(simulation)
@@ -176,11 +181,12 @@ const getSimulatedGasBudget = (simulation: SuiTransactionResultLike, simulatedBu
     const gasUsed = transaction?.effects?.gasUsed
     const isInsufficientGas = suiInsufficientGasMessage.test(transaction?.status?.error?.message ?? '')
     const raisedBudget = gasUsed && isInsufficientGas ? getSuiSimulatedGasBudget(gasUsed) : 0n
-    if (raisedBudget > simulatedBudget) return { budget: raisedBudget, underBudgeted: true }
+    if (raisedBudget > simulatedBudget) return { budget: raisedBudget, succeeded: false, underBudgeted: true }
     throw new Error(`Sui address-balance send failed simulation: ${describeSuiExecutionFailure(simulation)}`)
   }
   return {
     budget: getSuiSimulatedGasBudget(shouldBePresent(transaction?.effects?.gasUsed, 'Sui simulated gas usage')),
+    succeeded: true,
     underBudgeted: false,
   }
 }
@@ -333,6 +339,7 @@ export const getSuiAddressBalanceSendSignData = async (
         budget: getSuiSimulatedGasBudget({
           computationCost: suiGasBudget.toString(),
         }),
+        succeeded: false,
         underBudgeted: false,
       }
     }
@@ -354,13 +361,15 @@ export const getSuiAddressBalanceSendSignData = async (
   let simulated = await buildForBudget(currentBudget)
 
   for (let round = 0; round < maxSimulationRounds; round += 1) {
-    const { budget: nextBudget, underBudgeted } = await simulateForBudget(simulated.bytes, currentBudget)
+    const { budget: nextBudget, succeeded, underBudgeted } = await simulateForBudget(simulated.bytes, currentBudget)
     let candidate: Awaited<ReturnType<typeof buildForBudget>>
     try {
       candidate = await buildForBudget(nextBudget)
     } catch (error) {
+      // Only a draft that simulated cleanly may be signed at its own budget: a
+      // transport fallback never ran it, so its budget is unproven.
       if (
-        !underBudgeted &&
+        succeeded &&
         nextBudget > currentBudget &&
         error instanceof BuildKeysignPayloadError &&
         error.type === 'not-enough-funds'
