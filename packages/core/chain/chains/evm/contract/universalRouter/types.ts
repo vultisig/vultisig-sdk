@@ -25,7 +25,8 @@ export type UniversalRouterSwapIntent = {
 /**
  * Recipient written in a command the router rewrites before paying.
  * `address` is the lowercase encoded address when it is not one of those sentinels.
- * `unspecified` means the command names a swap but no take action names the output recipient.
+ * `unspecified` means the swap has no single full take for its output.
+ * A portion take is a fee split, and full takes that name different recipients stay unspecified.
  */
 export type UniversalRouterRecipient =
   | { kind: 'msgSender' }
@@ -132,7 +133,8 @@ export type UniversalRouterReviewAction =
   | {
       kind: 'permit2Allowance'
       token: string
-      spender: UniversalRouterRecipient
+      /** Signed spender. The router forwards it to Permit2 and does not rewrite address(1) or address(2). */
+      spender: Extract<UniversalRouterRecipient, { kind: 'address' }>
       allowance: UniversalRouterAllowance
       expiration: bigint
       nonce: bigint
@@ -140,7 +142,8 @@ export type UniversalRouterReviewAction =
     }
   | {
       kind: 'permit2AllowanceBatch'
-      spender: UniversalRouterRecipient
+      /** Signed spender. The router forwards it to Permit2 and does not rewrite address(1) or address(2). */
+      spender: Extract<UniversalRouterRecipient, { kind: 'address' }>
       sigDeadline: bigint
       details: UniversalRouterPermitDetails[]
     }

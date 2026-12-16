@@ -375,6 +375,9 @@ const aggregateSwaps = (swaps: SwapEntry[]): SwapIntentDraft => {
   }
 }
 
+const wrapReplacesAmountIn = (wrapEthAmount: bigint | null, amountIn: bigint): boolean =>
+  wrapEthAmount !== null && (wrapEthAmount !== CONTRACT_BALANCE_SENTINEL || amountIn === CONTRACT_BALANCE_SENTINEL)
+
 const applyWrappedNativeInput = (intent: SwapIntentDraft, wrapEthAmount: bigint | null): void => {
   if (wrapEthAmount === null) return
 
@@ -383,9 +386,27 @@ const applyWrappedNativeInput = (intent: SwapIntentDraft, wrapEthAmount: bigint 
   // The first swap leg's amountIn/amountInMax only covers that leg (wrong when
   // the swap is multi-hop or exact-out), so prefer the wrap amount whenever it
   // isn't a "use router balance" sentinel.
-  if (wrapEthAmount !== CONTRACT_BALANCE_SENTINEL || intent.amountIn === CONTRACT_BALANCE_SENTINEL) {
+  if (wrapReplacesAmountIn(wrapEthAmount, intent.amountIn)) {
     intent.amountIn = wrapEthAmount
   }
+}
+
+/**
+ * A resolved specified amount is chosen by RESOLVE. Summing it with a literal
+ * leg hides the sentinel, so each leg is checked before aggregation. WRAP_ETH
+ * replaces an exact-in amount, and that replacement is checked after it is applied.
+ */
+const hasResolvedSpecifiedLeg = (
+  swaps: SwapEntry[],
+  wrapEthAmount: bigint | null,
+  aggregatedAmountIn: bigint
+): boolean => {
+  const wrapReplacesInput = wrapReplacesAmountIn(wrapEthAmount, aggregatedAmountIn)
+  return swaps.some(swap =>
+    swap.isExactOut
+      ? swap.amountOutMin === USE_RESOLVED_AMOUNT_SENTINEL
+      : !wrapReplacesInput && swap.amountIn === USE_RESOLVED_AMOUNT_SENTINEL
+  )
 }
 
 const resolveUnwrappedNativeOutput = (intent: SwapIntentDraft, wrapEthAmount: bigint | null): string => {
@@ -430,13 +451,15 @@ export const decodeUniversalRouterExecute = (calldata: string): UniversalRouterS
   if (!commandState.sawKnownCommand || commandState.swaps.length === 0) return null
 
   const intent = aggregateSwaps(commandState.swaps)
+  if (hasResolvedSpecifiedLeg(commandState.swaps, commandState.wrapEthAmount, intent.amountIn)) return null
   applyWrappedNativeInput(intent, commandState.wrapEthAmount)
   if (commandState.sawUnwrapWeth) {
     intent.toToken = resolveUnwrappedNativeOutput(intent, commandState.wrapEthAmount)
   }
 
   // A resolved amount is chosen by an earlier RESOLVE command. Publishing the
-  // sentinel word would show uint128 max as the user's trade size.
+  // sentinel word would show uint128 max as the user's trade size. This also
+  // covers a WRAP_ETH amount that itself is the resolved sentinel.
   const specifiedAmount = intent.isExactOut ? intent.amountOutMin : intent.amountIn
   if (specifiedAmount === USE_RESOLVED_AMOUNT_SENTINEL) return null
 
@@ -461,6 +484,12 @@ const recipientOf = (address: string): UniversalRouterRecipient => {
   if (normalized === UNIVERSAL_ROUTER_ADDRESS_THIS) return { kind: 'router' }
   return { kind: 'address', address: normalized }
 }
+
+/** Permit2 receives this address unchanged, so address(1) and address(2) stay literal grantees. */
+const literalAddress = (address: string): Extract<UniversalRouterRecipient, { kind: 'address' }> => ({
+  kind: 'address',
+  address: normalize(address),
+})
 
 const literalAmount = (value: bigint): UniversalRouterAmount => ({ kind: 'literal', value })
 
@@ -641,7 +670,7 @@ const decodePermit2Allowance = (input: string): UniversalRouterReviewAction => {
   return {
     kind: 'permit2Allowance',
     token: normalize(token),
-    spender: recipientOf(spender),
+    spender: literalAddress(spender),
     allowance: allowanceOf(amount),
     expiration,
     nonce,
@@ -662,7 +691,7 @@ const decodePermit2AllowanceBatch = (input: string): UniversalRouterReviewAction
   )
   return {
     kind: 'permit2AllowanceBatch',
-    spender: recipientOf(permit.spender),
+    spender: literalAddress(permit.spender),
     sigDeadline: permit.sigDeadline,
     details,
   }
@@ -713,25 +742,24 @@ const decodeV4Payer = (action: number, payload: string): { token: string; payer:
   return { token: normalize(token), payer: word(decoded, 2) ? 'user' : 'router' }
 }
 
-const decodeV4Take = (
-  action: number,
-  payload: string
-): { token: string; recipient: UniversalRouterRecipient } | null => {
-  const takePortion = action === V4Action.TAKE_PORTION
-  const take = action === V4Action.TAKE || action === V4Action.TAKE_ALL || takePortion
+type V4Take = { token: string; recipient: UniversalRouterRecipient; portion: boolean }
+
+const decodeV4Take = (action: number, payload: string): V4Take | null => {
+  const portion = action === V4Action.TAKE_PORTION
+  const take = action === V4Action.TAKE || action === V4Action.TAKE_ALL || portion
   if (!take) return null
   // Current TAKE_ALL pays the caller and carries only currency plus a minimum.
   // The older layout names the recipient in a third word.
   if (action === V4Action.TAKE_ALL && getBytes(payload).length < 96) {
     const decoded = readStatic(payload, ['address', 'uint256'])
     const token = addressWord(decoded, 0)
-    return token ? { token: normalize(token), recipient: { kind: 'msgSender' } } : null
+    return token ? { token: normalize(token), recipient: { kind: 'msgSender' }, portion } : null
   }
   const decoded = readStatic(payload, ['address', 'address', 'uint256'])
   const token = addressWord(decoded, 0)
   const recipient = addressWord(decoded, 1)
   if (!token || !recipient) return null
-  return { token: normalize(token), recipient: recipientOf(recipient) }
+  return { token: normalize(token), recipient: recipientOf(recipient), portion }
 }
 
 const v4SwapAction = (action: number): ((params: string) => SwapEntry | null) | null => {
@@ -742,45 +770,85 @@ const v4SwapAction = (action: number): ((params: string) => SwapEntry | null) | 
   return null
 }
 
+type V4Payer = { token: string; payer: 'user' | 'router' }
+
+type V4Plan = { swap: SwapEntry; payers: V4Payer[]; takes: V4Take[] }
+
+/** One swap, and every action decoded. A second swap or an unread action hides the plan. */
+const readV4Plan = (actionBytes: Uint8Array, params: readonly string[]): V4Plan | null => {
+  const payers: V4Payer[] = []
+  const takes: V4Take[] = []
+  let swap: SwapEntry | null = null
+  for (let index = 0; index < actionBytes.length; index++) {
+    const action = actionBytes[index]
+    const payload = params[index]
+    const readSwap = v4SwapAction(action)
+    if (readSwap) {
+      const entry = readSwap(payload)
+      if (!entry || swap) return null
+      swap = entry
+      continue
+    }
+    if (action === V4Action.SETTLE || action === V4Action.SETTLE_ALL) {
+      const payer = decodeV4Payer(action, payload)
+      if (!payer) return null
+      payers.push(payer)
+      continue
+    }
+    const take = decodeV4Take(action, payload)
+    if (!take) return null
+    takes.push(take)
+  }
+  return swap ? { swap, payers, takes } : null
+}
+
+const sameRecipient = (left: UniversalRouterRecipient, right: UniversalRouterRecipient): boolean => {
+  if (left.kind === 'address' && right.kind === 'address') return left.address === right.address
+  return left.kind === right.kind
+}
+
+/** A settle for another currency does not say who funds this swap. */
+const payerFor = (payers: V4Payer[], token: string): 'user' | 'router' | 'unspecified' => {
+  const matched = payers.filter(payer => payer.token === token)
+  const first = matched[0]
+  if (!first || matched.some(payer => payer.payer !== first.payer)) return 'unspecified'
+  return first.payer
+}
+
+/** Portion takes are fee splits. Disagreeing full takes do not name one recipient. */
+const recipientFor = (takes: V4Take[], token: string): UniversalRouterRecipient => {
+  const fullTakes = takes.filter(take => !take.portion && take.token === token)
+  const first = fullTakes[0]
+  if (!first || fullTakes.some(take => !sameRecipient(take.recipient, first.recipient))) {
+    return { kind: 'unspecified' }
+  }
+  return first.recipient
+}
+
+const reviewedV4Swap = (plan: V4Plan): UniversalRouterReviewedSwap => ({
+  protocol: 'v4',
+  fromToken: plan.swap.fromToken,
+  toToken: plan.swap.toToken,
+  amountIn: plan.swap.isExactOut
+    ? literalAmount(plan.swap.amountIn)
+    : classifySpecifiedAmount(plan.swap.amountIn, 'v4'),
+  amountOutMin: plan.swap.isExactOut
+    ? classifySpecifiedAmount(plan.swap.amountOutMin, 'v4')
+    : literalAmount(plan.swap.amountOutMin),
+  isExactOut: plan.swap.isExactOut,
+  recipient: recipientFor(plan.takes, plan.swap.toToken),
+  payer: payerFor(plan.payers, plan.swap.fromToken),
+})
+
 const decodeV4Review = (input: string): UniversalRouterReviewAction => {
   const outer = safeDecode(() => coder.decode(['bytes', 'bytes[]'], input))
   if (!outer) return unrecognized
   const [actions, params] = outer as unknown as [string, string[]]
   const actionBytes = getBytes(actions)
   if (actionBytes.length !== params.length) return unrecognized
-
-  const swaps: SwapEntry[] = []
-  const payers: { token: string; payer: 'user' | 'router' }[] = []
-  const takes: { token: string; recipient: UniversalRouterRecipient }[] = []
-  actionBytes.forEach((action, index) => {
-    const payload = params[index]
-    const readSwap = v4SwapAction(action)
-    const entry = readSwap?.(payload)
-    if (entry && swaps.length === 0) swaps.push(entry)
-    const payer = decodeV4Payer(action, payload)
-    if (payer) payers.push(payer)
-    const take = decodeV4Take(action, payload)
-    if (take) takes.push(take)
-  })
-  const swap = swaps[0]
-  if (!swap) return unrecognized
-  const matchedPayer = payers.find(payer => payer.token === swap.fromToken) ?? payers[0]
-  const matchedTake = takes.find(take => take.token === swap.toToken)
-  return {
-    kind: 'swap',
-    swap: {
-      protocol: 'v4',
-      fromToken: swap.fromToken,
-      toToken: swap.toToken,
-      amountIn: swap.isExactOut ? literalAmount(swap.amountIn) : classifySpecifiedAmount(swap.amountIn, 'v4'),
-      amountOutMin: swap.isExactOut
-        ? classifySpecifiedAmount(swap.amountOutMin, 'v4')
-        : literalAmount(swap.amountOutMin),
-      isExactOut: swap.isExactOut,
-      recipient: matchedTake?.recipient ?? { kind: 'unspecified' },
-      payer: matchedPayer?.payer ?? 'unspecified',
-    },
-  }
+  const plan = readV4Plan(actionBytes, params)
+  if (!plan) return unrecognized
+  return { kind: 'swap', swap: reviewedV4Swap(plan) }
 }
 
 const reviewCommands = (

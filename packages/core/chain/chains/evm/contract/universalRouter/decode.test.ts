@@ -62,6 +62,31 @@ const encodeV3Path = (tokens: string[], fees: number[]): string => {
 
 const encodeWrapEthInput = (amount: bigint) => coder.encode(['address', 'uint256'], [RECIPIENT, amount])
 
+const V4_POOL_KEY = {
+  currency0: DAI,
+  currency1: USDC,
+  fee: 500,
+  tickSpacing: 10,
+  hooks: NATIVE_TOKEN_ADDRESS,
+}
+
+const encodeV4ExactInSingle = (amountIn: bigint, amountOutMinimum: bigint) =>
+  coder.encode(
+    [
+      'tuple(tuple(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) poolKey, bool zeroForOne, uint128 amountIn, uint128 amountOutMinimum, bytes hookData)',
+    ],
+    [{ poolKey: V4_POOL_KEY, zeroForOne: true, amountIn, amountOutMinimum, hookData: '0x' }]
+  )
+
+const encodeV4Plan = (actions: number[], params: string[]) =>
+  coder.encode(
+    ['bytes', 'bytes[]'],
+    ['0x' + actions.map(action => action.toString(16).padStart(2, '0')).join(''), params]
+  )
+
+const reviewV4 = (actions: number[], params: string[]) =>
+  decodeUniversalRouterReview(buildExecuteCalldata(commandsFor(URCommand.V4_SWAP), [encodeV4Plan(actions, params)]))
+
 const buildExecuteCalldata = (commands: string, inputs: string[], deadline = 0n): string =>
   urInterface.encodeFunctionData('execute', [commands, inputs, deadline])
 
@@ -474,6 +499,78 @@ describe('decodeUniversalRouterExecute', () => {
     expect(decodeUniversalRouterExecute(calldata)).toBeNull()
   })
 
+  it('does not publish a resolved leg summed with a literal leg', () => {
+    const resolved = encodeV2Input({
+      recipient: RECIPIENT,
+      amountIn: USE_RESOLVED_AMOUNT_SENTINEL,
+      amountOutMin: 1n,
+      path: [USDC, DAI],
+      payerIsUser: true,
+    })
+    const literalLeg = encodeV2Input({
+      recipient: RECIPIENT,
+      amountIn: 40n,
+      amountOutMin: 25n,
+      path: [USDC, DAI],
+      payerIsUser: true,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.V2_SWAP_EXACT_IN, URCommand.V2_SWAP_EXACT_IN), [
+      resolved,
+      literalLeg,
+    ])
+    expect(decodeUniversalRouterExecute(calldata)).toBeNull()
+  })
+
+  it('does not publish a resolved swap when WRAP_ETH is the contract-balance sentinel', () => {
+    const wrap = encodeWrapEthInput(CONTRACT_BALANCE_SENTINEL)
+    const swap = encodeV2Input({
+      recipient: RECIPIENT,
+      amountIn: USE_RESOLVED_AMOUNT_SENTINEL,
+      amountOutMin: 25n,
+      path: [WETH, DAI],
+      payerIsUser: false,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.WRAP_ETH, URCommand.V2_SWAP_EXACT_IN), [wrap, swap])
+    expect(decodeUniversalRouterExecute(calldata)).toBeNull()
+  })
+
+  it('uses a literal WRAP_ETH amount when the swap input is resolved', () => {
+    const wrapAmount = 2n
+    const swap = encodeV3Input({
+      recipient: RECIPIENT,
+      amountIn: USE_RESOLVED_AMOUNT_SENTINEL,
+      amountOutMin: 25n,
+      path: encodeV3Path([WETH, DAI], [500]),
+      payerIsUser: false,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.WRAP_ETH, URCommand.V3_SWAP_EXACT_IN), [
+      encodeWrapEthInput(wrapAmount),
+      swap,
+    ])
+    expect(decodeUniversalRouterExecute(calldata)).toEqual({
+      fromToken: NATIVE_TOKEN_ADDRESS,
+      toToken: DAI.toLowerCase(),
+      amountIn: wrapAmount,
+      amountOutMin: 25n,
+      isExactOut: false,
+    })
+  })
+
+  it('does not publish a resolved WRAP_ETH amount as the swap size', () => {
+    const swap = encodeV3Input({
+      recipient: RECIPIENT,
+      amountIn: 40n,
+      amountOutMin: 25n,
+      path: encodeV3Path([WETH, DAI], [500]),
+      payerIsUser: false,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.WRAP_ETH, URCommand.V3_SWAP_EXACT_IN), [
+      encodeWrapEthInput(USE_RESOLVED_AMOUNT_SENTINEL),
+      swap,
+    ])
+    expect(decodeUniversalRouterExecute(calldata)).toBeNull()
+  })
+
   it('reads a V4 multi-hop swap that includes per-hop price limits', () => {
     const pathKey = {
       intermediateCurrency: USDC,
@@ -817,6 +914,121 @@ describe('decodeUniversalRouterReview', () => {
           },
         },
       ],
+    })
+  })
+
+  it('keeps a Permit2 spender sentinel as the literal grantee', () => {
+    const permit = coder.encode(
+      ['address', 'uint160', 'uint48', 'uint48', 'address', 'uint256', 'bytes'],
+      [USDC, 9n, 1n, 2n, UNIVERSAL_ROUTER_MSG_SENDER, 3n, '0x']
+    )
+    const batch = coder.encode(
+      [
+        'tuple(tuple(address token, uint160 amount, uint48 expiration, uint48 nonce)[] details, address spender, uint256 sigDeadline)',
+        'bytes',
+      ],
+      [
+        {
+          details: [{ token: USDC, amount: 9n, expiration: 4n, nonce: 5n }],
+          spender: UNIVERSAL_ROUTER_ADDRESS_THIS,
+          sigDeadline: 6n,
+        },
+        '0x',
+      ]
+    )
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.PERMIT2_PERMIT, URCommand.PERMIT2_PERMIT_BATCH), [
+      permit,
+      batch,
+    ])
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+      commands: [
+        { action: { kind: 'permit2Allowance', spender: addressRecipient(UNIVERSAL_ROUTER_MSG_SENDER) } },
+        { action: { kind: 'permit2AllowanceBatch', spender: addressRecipient(UNIVERSAL_ROUTER_ADDRESS_THIS) } },
+      ],
+    })
+  })
+
+  it('uses the full V4 take after a portion fee and ignores an unrelated settle', () => {
+    const feeRecipient = '0x2222222222222222222222222222222222222222'
+    const swap = encodeV4ExactInSingle(5n, 4n)
+    const unrelatedSettle = coder.encode(['address', 'uint256'], [USDC, 5n])
+    const inputSettle = coder.encode(['address', 'uint256', 'bool'], [DAI, 5n, true])
+    const portion = coder.encode(['address', 'address', 'uint256'], [USDC, feeRecipient, 100n])
+    const takeAll = coder.encode(['address', 'uint256'], [USDC, 1n])
+    expect(
+      reviewV4(
+        [V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SETTLE_ALL, V4Action.SETTLE, V4Action.TAKE_PORTION, V4Action.TAKE_ALL],
+        [swap, unrelatedSettle, inputSettle, portion, takeAll]
+      )
+    ).toMatchObject({
+      commands: [
+        {
+          action: {
+            kind: 'swap',
+            swap: { payer: 'user', recipient: { kind: 'msgSender' } },
+          },
+        },
+      ],
+    })
+  })
+
+  it('leaves the V4 recipient unspecified when full takes name different addresses', () => {
+    const other = '0x3333333333333333333333333333333333333333'
+    const swap = encodeV4ExactInSingle(5n, 4n)
+    const first = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 1n])
+    const second = coder.encode(['address', 'address', 'uint256'], [USDC, other, 2n])
+    expect(
+      reviewV4([V4Action.SWAP_EXACT_IN_SINGLE, V4Action.TAKE, V4Action.TAKE], [swap, first, second])
+    ).toMatchObject({
+      commands: [{ action: { kind: 'swap', swap: { recipient: { kind: 'unspecified' } } } }],
+    })
+  })
+
+  it('keeps the V4 recipient when every full take names the same address', () => {
+    const swap = encodeV4ExactInSingle(5n, 4n)
+    const first = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 1n])
+    const second = coder.encode(['address', 'address', 'uint256'], [USDC, RECIPIENT, 3n])
+    expect(
+      reviewV4([V4Action.SWAP_EXACT_IN_SINGLE, V4Action.TAKE, V4Action.TAKE], [swap, first, second])
+    ).toMatchObject({
+      commands: [{ action: { kind: 'swap', swap: { recipient: addressRecipient(RECIPIENT) } } }],
+    })
+  })
+
+  it('does not attribute a V4 swap to a settle for a different currency', () => {
+    const swap = encodeV4ExactInSingle(5n, 4n)
+    const settle = coder.encode(['address', 'uint256'], [USDC, 5n])
+    expect(reviewV4([V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SETTLE_ALL], [swap, settle])).toMatchObject({
+      commands: [{ action: { kind: 'swap', swap: { payer: 'unspecified' } } }],
+    })
+  })
+
+  it('leaves a V4 payer unspecified when settles for the input disagree', () => {
+    const swap = encodeV4ExactInSingle(5n, 4n)
+    const routerPays = coder.encode(['address', 'uint256', 'bool'], [DAI, 5n, false])
+    const userPays = coder.encode(['address', 'uint256'], [DAI, 5n])
+    expect(
+      reviewV4([V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SETTLE, V4Action.SETTLE_ALL], [swap, routerPays, userPays])
+    ).toMatchObject({
+      commands: [{ action: { kind: 'swap', swap: { payer: 'unspecified' } } }],
+    })
+  })
+
+  it.each([
+    [
+      'a second swap',
+      [V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SWAP_EXACT_IN_SINGLE],
+      [encodeV4ExactInSingle(5n, 4n), encodeV4ExactInSingle(1n, 1n)],
+    ],
+    ['an unread action', [V4Action.SWAP_EXACT_IN_SINGLE, 0x14], [encodeV4ExactInSingle(5n, 4n), '0x']],
+    [
+      'a swap that fails before a later one decodes',
+      [V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SWAP_EXACT_IN_SINGLE],
+      ['0x', encodeV4ExactInSingle(5n, 4n)],
+    ],
+  ])('keeps a V4 plan unrecognized when it contains %s', (_label, actions, params) => {
+    expect(reviewV4(actions, params)).toMatchObject({
+      commands: [{ action: { kind: 'unrecognized' } }],
     })
   })
 
