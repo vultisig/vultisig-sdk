@@ -458,8 +458,10 @@ export const decodeUniversalRouterExecute = (calldata: string): UniversalRouterS
   }
 
   // A resolved amount is chosen by an earlier RESOLVE command. Publishing the
-  // sentinel word would show uint128 max as the user's trade size. This also
-  // covers a WRAP_ETH amount that itself is the resolved sentinel.
+  // sentinel word would show uint128 max as the user's trade size.
+  // WRAP_ETH replaces amountIn for exact-out as well as exact-in. The check
+  // below reads amountOutMin for exact-out, so a resolved wrap is rejected here.
+  if (commandState.wrapEthAmount === USE_RESOLVED_AMOUNT_SENTINEL) return null
   const specifiedAmount = intent.isExactOut ? intent.amountOutMin : intent.amountIn
   if (specifiedAmount === USE_RESOLVED_AMOUNT_SENTINEL) return null
 

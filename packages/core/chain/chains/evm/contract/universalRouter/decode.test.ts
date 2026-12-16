@@ -571,6 +571,43 @@ describe('decodeUniversalRouterExecute', () => {
     expect(decodeUniversalRouterExecute(calldata)).toBeNull()
   })
 
+  it('does not publish a resolved WRAP_ETH amount as an exact-out input cap', () => {
+    const swap = encodeV3Input({
+      recipient: RECIPIENT,
+      amountIn: 25n,
+      amountOutMin: 40n,
+      path: encodeV3Path([DAI, WETH], [500]),
+      payerIsUser: false,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.WRAP_ETH, URCommand.V3_SWAP_EXACT_OUT), [
+      encodeWrapEthInput(USE_RESOLVED_AMOUNT_SENTINEL),
+      swap,
+    ])
+    expect(decodeUniversalRouterExecute(calldata)).toBeNull()
+  })
+
+  it('uses a literal WRAP_ETH amount as the exact-out input cap', () => {
+    const wrapAmount = 40n
+    const swap = encodeV3Input({
+      recipient: RECIPIENT,
+      amountIn: 25n,
+      amountOutMin: 7n,
+      path: encodeV3Path([DAI, WETH], [500]),
+      payerIsUser: false,
+    })
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.WRAP_ETH, URCommand.V3_SWAP_EXACT_OUT), [
+      encodeWrapEthInput(wrapAmount),
+      swap,
+    ])
+    expect(decodeUniversalRouterExecute(calldata)).toEqual({
+      fromToken: NATIVE_TOKEN_ADDRESS,
+      toToken: DAI.toLowerCase(),
+      amountIn: wrapAmount,
+      amountOutMin: 25n,
+      isExactOut: true,
+    })
+  })
+
   it('reads a V4 multi-hop swap that includes per-hop price limits', () => {
     const pathKey = {
       intermediateCurrency: USDC,
