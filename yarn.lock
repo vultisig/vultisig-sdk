@@ -6428,7 +6428,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/ws@npm:^8.18.1, @types/ws@npm:^8.2.2":
+"@types/ws@npm:^8.18.2":
+  version: 8.18.2
+  resolution: "@types/ws@npm:8.18.2"
+  dependencies:
+    "@types/node": "npm:*"
+  checksum: 10c0/8cf79499d26df06ffc27109fc86f1400371a5932082a4c1269be3f11e22b9e5a403a4ba2c1a3245d5fae420c270571aa833142a3d7fdce8f6cd24a45c52a98e4
+  languageName: node
+  linkType: hard
+
+"@types/ws@npm:^8.2.2":
   version: 8.18.1
   resolution: "@types/ws@npm:8.18.1"
   dependencies:
@@ -6835,7 +6844,7 @@ __metadata:
     "@types/inquirer": "npm:^9.0.10"
     "@types/node": "npm:^26.1.1"
     "@types/tabtab": "npm:^3.0.4"
-    "@types/ws": "npm:^8.18.1"
+    "@types/ws": "npm:^8.18.2"
     "@vultisig/client-shared": "workspace:^"
     "@vultisig/core-chain": "workspace:^"
     "@vultisig/core-mpc": "workspace:^"
@@ -6857,7 +6866,7 @@ __metadata:
     typescript: "npm:^6.0.3"
     viem: "npm:^2.55.10"
     vitest: "npm:^4.1.8"
-    ws: "npm:^8.21.1"
+    ws: "npm:^8.23.1"
   bin:
     vsig: ./dist/index.js
     vultisig: ./dist/index.js
@@ -7207,7 +7216,7 @@ __metadata:
     vite-plugin-node-polyfills: "npm:^0.28.0"
     vite-plugin-wasm: "npm:^3.6.0"
     vitest: "npm:^4.1.8"
-    ws: "npm:^8.21.1"
+    ws: "npm:^8.23.1"
     xrpl: "npm:^5.3.0"
     zod: "npm:^4.4.3"
   peerDependencies:
@@ -20122,6 +20131,21 @@ __metadata:
     utf-8-validate:
       optional: true
   checksum: 10c0/1de9b70701c03cdb1b22abd17a1488dc6d22b4dc36a8c32b173d955356ea3634e78aea8ec734a78201dbb34f5a402d9603df32ef267bd477228cd54ae158e2f8
+  languageName: node
+  linkType: hard
+
+"ws@npm:^8.23.1":
+  version: 8.23.1
+  resolution: "ws@npm:8.23.1"
+  peerDependencies:
+    bufferutil: ^4.0.1
+    utf-8-validate: ">=5.0.2"
+  peerDependenciesMeta:
+    bufferutil:
+      optional: true
+    utf-8-validate:
+      optional: true
+  checksum: 10c0/32af99bf5f81d55a76446de997d4335e4a2597f2d70ed6e1955fad2df397f48ed076ccc26595980890b71da68e72bfa87f7a99f7a8d2e8f65f2a998ea32b8c68
   languageName: node
   linkType: hard
 
