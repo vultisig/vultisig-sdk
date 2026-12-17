@@ -210,7 +210,8 @@ export type SuiAddressBalanceSendResult = {
  * The bytes are priced by simulation and rebuilt at the simulated budget; if
  * the funding plan changes between draft and final budget, the final PTB is
  * re-simulated. Only positively identified transport failures fall back to the
- * padded default budget; execution or RPC rejections fail closed before keysign.
+ * padded default budget (never below the budget being simulated); execution or
+ * RPC rejections fail closed before keysign.
  */
 export const getSuiAddressBalanceSendSignData = async (
   keysignPayload: KeysignPayload,
@@ -335,10 +336,16 @@ export const getSuiAddressBalanceSendSignData = async (
       if (!isTransportError(simulation.error)) {
         throw simulation.error
       }
+      // Never below the budget being simulated: after an out-of-gas run it was
+      // raised past the padded default, and lowering it would sign a budget
+      // already shown to be too small.
       return {
-        budget: getSuiSimulatedGasBudget({
-          computationCost: suiGasBudget.toString(),
-        }),
+        budget: maxBigInt(
+          simulatedBudget,
+          getSuiSimulatedGasBudget({
+            computationCost: suiGasBudget.toString(),
+          })
+        ),
         succeeded: false,
         underBudgeted: false,
       }

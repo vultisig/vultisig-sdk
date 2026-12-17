@@ -561,6 +561,32 @@ describe('getSuiAddressBalanceSendSignData', () => {
     expect(Transaction.from(fromBase64(unsignedTxMsg(result))).getData().gasData.budget).toBe('3680000')
   })
 
+  it('keeps a budget raised after an out-of-gas run when the re-simulation hits a transport error', async () => {
+    holdWallet({ [suiType]: { coins: [], addressBalance: 10n * gasBudget } })
+    client.simulateTransaction
+      .mockResolvedValueOnce({
+        $kind: 'FailedTransaction',
+        FailedTransaction: {
+          status: { success: false, error: { message: 'InsufficientGas' } },
+          effects: {
+            gasUsed: {
+              computationCost: '4000000',
+              storageCost: '0',
+              storageRebate: '0',
+            },
+          },
+        },
+      })
+      .mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { code: 'INTERNAL' }))
+
+    const result = await getSuiAddressBalanceSendSignData(sendPayload({ amount: '1000' }))
+
+    expect(client.simulateTransaction).toHaveBeenCalledTimes(2)
+    // The padded default (3,450,000) is below what the out-of-gas run proved
+    // necessary, so the fallback must not lower the budget back to it.
+    expect(Transaction.from(fromBase64(unsignedTxMsg(result))).getData().gasData.budget).toBe('4600000')
+  })
+
   it('keeps the simulated draft budget when only the 15% safety margin exceeds headroom', async () => {
     holdWallet({ [suiType]: { coins: [], addressBalance: 3_500_000n } })
     client.simulateTransaction.mockResolvedValueOnce({
