@@ -147,6 +147,23 @@ describe('buildSuiAddressBalanceTransfer', () => {
     expect(data.expiration?.$kind).toBe('ValidDuring')
   })
 
+  it('sends owned coins whole when they alone fund exactly the amount', async () => {
+    const data = await decode(
+      buildSuiAddressBalanceTransfer({
+        ...network,
+        coinType: suiType,
+        amount: 1_000n,
+        coinInputs: [coinObject(1, 600n), coinObject(2, 400n)],
+        withdrawAmount: 0n,
+        gasCoinAmount: 0n,
+        gasPayment: [],
+      })
+    )
+
+    expect(data.commands.map(command => command.$kind)).toEqual(['MergeCoins', 'TransferObjects'])
+    expect(data.commands[1].TransferObjects?.objects).toEqual([{ $kind: 'Input', Input: 0 }])
+  })
+
   it('splits the sent amount off owned coins that hold more than it', async () => {
     const data = await decode(
       buildSuiAddressBalanceTransfer({

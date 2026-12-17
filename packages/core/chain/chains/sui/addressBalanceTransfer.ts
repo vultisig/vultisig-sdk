@@ -108,7 +108,7 @@ export const buildSuiAddressBalanceTransfer = async ({
         ]
       : []
 
-  const splitAmountOff = ({
+  const mergeInto = ({
     coin,
     merged,
   }: {
@@ -118,20 +118,29 @@ export const buildSuiAddressBalanceTransfer = async ({
     if (merged.length > 0) {
       tx.mergeCoins(coin, merged)
     }
-    return tx.splitCoins(coin, [amount])[0]
+    return coin
   }
 
+  const splitAmountOff = (input: { coin: TransactionObjectArgument; merged: TransactionObjectArgument[] }) =>
+    tx.splitCoins(mergeInto(input), [amount])[0]
+
   // Co-signers verify the amount from the signed bytes, and an owned coin's
-  // object ref does not carry its balance. So only a bare redeemed coin, whose
-  // `FundsWithdrawal` states its amount, is sent whole; otherwise every source
-  // is merged into one coin (the gas coin when topping up from it) and exactly
-  // `amount` is split off it, which iOS and Android co-signers can read.
+  // object ref does not carry its balance. So every source is merged into one
+  // coin (the gas coin when topping up from it) and exactly `amount` is split
+  // off it, which iOS and Android co-signers can read. Two layouts send a coin
+  // whole instead: a bare redeemed coin, whose `FundsWithdrawal` states its
+  // amount, and owned coins that alone fund exactly `amount` — no withdrawal
+  // proves their type to a co-signer either way, and a split would only leave
+  // an empty coin behind.
   const [ownedTarget, ...otherOwned] = ownedCoins
+  const sendsOwnedCoinsWhole = withdrawAmount === 0n && gasCoinAmount === 0n && funded === amount
   const sent =
     gasCoinAmount > 0n
       ? splitAmountOff({ coin: tx.gas, merged: [...redeemed, ...ownedCoins] })
       : ownedTarget
-        ? splitAmountOff({ coin: ownedTarget, merged: [...redeemed, ...otherOwned] })
+        ? sendsOwnedCoinsWhole
+          ? mergeInto({ coin: ownedTarget, merged: otherOwned })
+          : splitAmountOff({ coin: ownedTarget, merged: [...redeemed, ...otherOwned] })
         : redeemed[0]
   if (!sent) {
     throw new Error('Sui address-balance transfer has no funding source')
