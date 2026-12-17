@@ -96,30 +96,46 @@ export const buildSuiAddressBalanceTransfer = async ({
   const tx = new Transaction()
   tx.setSender(sender)
 
-  const sources: TransactionObjectArgument[] = coinInputs.map(coin => tx.objectRef(toObjectRef(coin)))
-  if (withdrawAmount > 0n) {
-    sources.push(
-      tx.moveCall({
-        target: '0x2::coin::redeem_funds',
-        typeArguments: [coinType],
-        arguments: [tx.withdrawal({ amount: withdrawAmount, type: coinType })],
-      })
-    )
-  }
-  if (gasCoinAmount > 0n) {
-    const [fromGas] = tx.splitCoins(tx.gas, [gasCoinAmount])
-    sources.push(fromGas)
+  const ownedCoins = coinInputs.map(coin => tx.objectRef(toObjectRef(coin)))
+  const redeemed =
+    withdrawAmount > 0n
+      ? [
+          tx.moveCall({
+            target: '0x2::coin::redeem_funds',
+            typeArguments: [coinType],
+            arguments: [tx.withdrawal({ amount: withdrawAmount, type: coinType })],
+          }),
+        ]
+      : []
+
+  const splitAmountOff = ({
+    coin,
+    merged,
+  }: {
+    coin: TransactionObjectArgument
+    merged: TransactionObjectArgument[]
+  }): TransactionObjectArgument => {
+    if (merged.length > 0) {
+      tx.mergeCoins(coin, merged)
+    }
+    return tx.splitCoins(coin, [amount])[0]
   }
 
-  const [merged, ...rest] = sources
-  if (!merged) {
+  // Co-signers verify the amount from the signed bytes, and an owned coin's
+  // object ref does not carry its balance. So only a bare redeemed coin, whose
+  // `FundsWithdrawal` states its amount, is sent whole; otherwise every source
+  // is merged into one coin (the gas coin when topping up from it) and exactly
+  // `amount` is split off it, which iOS and Android co-signers can read.
+  const [ownedTarget, ...otherOwned] = ownedCoins
+  const sent =
+    gasCoinAmount > 0n
+      ? splitAmountOff({ coin: tx.gas, merged: [...redeemed, ...ownedCoins] })
+      : ownedTarget
+        ? splitAmountOff({ coin: ownedTarget, merged: [...redeemed, ...otherOwned] })
+        : redeemed[0]
+  if (!sent) {
     throw new Error('Sui address-balance transfer has no funding source')
   }
-  if (rest.length > 0) {
-    tx.mergeCoins(merged, rest)
-  }
-
-  const sent = funded > amount ? tx.splitCoins(merged, [amount])[0] : merged
   tx.transferObjects([sent], recipient)
 
   tx.setGasPayment(gasPayment.map(toObjectRef))

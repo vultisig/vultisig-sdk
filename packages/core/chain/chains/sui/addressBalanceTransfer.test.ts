@@ -68,6 +68,50 @@ describe('buildSuiAddressBalanceTransfer', () => {
     expect(toBase64(bytes)).toBe(vector.bcsBase64)
   })
 
+  // Pins the byte layout iOS (`SuiTransactionDataParser.singleTransfer`) and
+  // Android (`singleTransferOf`) co-signers parse: `redeem_funds`, a merge into
+  // the owned (or gas) coin, then `SplitCoins` of exactly the amount.
+  it.each([
+    [
+      'SUI owned coin + address balance',
+      {
+        coinType: suiType,
+        amount: 1_000n,
+        coinInputs: [coinObject(1, 400n)],
+        withdrawAmount: 600n,
+        gasCoinAmount: 0n,
+        gasPayment: [],
+      },
+      'AAAEAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAIEEn1DY77illbmHMwDso5szD3LFwEfIsMwYaOiqlyjWRAgBYAgAAAAAAAAAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIDc3VpA1NVSQAAAAjoAwAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACBGNvaW4McmVkZWVtX2Z1bmRzAQcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNzdWkDU1VJAAEBAQADAQAAAQIAAAIBAAABAQIAAQEDAgAAAAEDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKZAAAAAAAAADAxi0AAAAAAAIBNAUAAAAAAAABNQUAAAAAAAAAACA1g0qKwXykj7FKyPmcF8mHR+ld0HKUrkGkazgiRqRJm05hvAA=',
+    ],
+    [
+      'USDC owned coin + address balance',
+      {
+        coinType: golden.usdcAddressBalanceSend.coinType,
+        amount: 1_000_000n,
+        coinInputs: [coinObject(2, 400_000n, golden.usdcAddressBalanceSend.coinType)],
+        withdrawAmount: 600_000n,
+        gasCoinAmount: 0n,
+        gasPayment: [],
+      },
+      'AAAEAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIAAAAAAAAAIEEn1DY77illbmHMwDso5szD3LFwEfIsMwYaOiqlyjWRAgDAJwkAAAAAAAAH26NGcuMMsGWx+T46tVMYdo/W/vZsFZQsn3y4RuL5AOcEdXNkYwRVU0RDAAAACEBCDwAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIEY29pbgxyZWRlZW1fZnVuZHMBB9ujRnLjDLBlsfk+OrVTGHaP1v72bBWULJ98uEbi+QDnBHVzZGMEVVNEQwABAQEAAwEAAAECAAACAQAAAQECAAEBAwIAAAABAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACmQAAAAAAAAAwMYtAAAAAAACATQFAAAAAAAAATUFAAAAAAAAAAAgNYNKisF8pI+xSsj5nBfJh0fpXdBylK5BpGs4IkakSZtOYbwA',
+    ],
+    [
+      'SUI address balance topped up from the gas coin',
+      {
+        coinType: suiType,
+        amount: 1_000n,
+        coinInputs: [],
+        withdrawAmount: 200n,
+        gasCoinAmount: 800n,
+        gasPayment: [coinObject(7, 5_000_000n)],
+      },
+      'AAADAgDIAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIDc3VpA1NVSQAAAAjoAwAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACBGNvaW4McmVkZWVtX2Z1bmRzAQcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgNzdWkDU1VJAAEBAAADAAECAAACAAEBAQABAQMCAAAAAQIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcHAAAAAAAAACBBJ9Q2O+4pZW5hzMA7KObMw9yxcBHyLDMGGjoqpco1kQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKZAAAAAAAAADAxi0AAAAAAAA=',
+    ],
+  ])('reproduces the %s co-signer layout vector byte for byte', async (_, funding, bcsBase64) => {
+    expect(toBase64(await buildSuiAddressBalanceTransfer({ ...network, ...funding }))).toBe(bcsBase64)
+  })
+
   it('merges owned coins with the redeemed shortfall and sends the exact amount', async () => {
     const data = await decode(
       buildSuiAddressBalanceTransfer({
@@ -81,12 +125,24 @@ describe('buildSuiAddressBalanceTransfer', () => {
       })
     )
 
-    expect(data.inputs.map(input => input.$kind)).toEqual(['Object', 'FundsWithdrawal', 'Pure'])
+    expect(data.inputs.map(input => input.$kind)).toEqual(['Object', 'FundsWithdrawal', 'Pure', 'Pure'])
     expect(data.inputs[1].FundsWithdrawal?.reservation).toEqual({
       $kind: 'MaxAmountU64',
       MaxAmountU64: '600',
     })
-    expect(data.commands.map(command => command.$kind)).toEqual(['MoveCall', 'MergeCoins', 'TransferObjects'])
+    expect(data.commands.map(command => command.$kind)).toEqual([
+      'MoveCall',
+      'MergeCoins',
+      'SplitCoins',
+      'TransferObjects',
+    ])
+    expect(data.commands[1].MergeCoins).toEqual({
+      destination: { $kind: 'Input', Input: 0 },
+      sources: [{ $kind: 'Result', Result: 0 }],
+    })
+    expect(data.commands[2].SplitCoins?.coin).toEqual({ $kind: 'Input', Input: 0 })
+    expect(bcs.u64().parse(fromBase64(data.inputs[2].Pure?.bytes ?? ''))).toBe('1000')
+    expect(data.commands[3].TransferObjects?.objects).toEqual([{ $kind: 'NestedResult', NestedResult: [2, 0] }])
     expect(data.gasData.payment).toEqual([])
     expect(data.expiration?.$kind).toBe('ValidDuring')
   })
@@ -128,14 +184,19 @@ describe('buildSuiAddressBalanceTransfer', () => {
 
     expect(data.commands.map(command => command.$kind)).toEqual([
       'MoveCall',
-      'SplitCoins',
       'MergeCoins',
+      'SplitCoins',
       'TransferObjects',
     ])
-    expect(data.commands[1].SplitCoins?.coin).toEqual({
+    expect(data.commands[1].MergeCoins).toEqual({
+      destination: { $kind: 'GasCoin', GasCoin: true },
+      sources: [{ $kind: 'Result', Result: 0 }],
+    })
+    expect(data.commands[2].SplitCoins?.coin).toEqual({
       $kind: 'GasCoin',
       GasCoin: true,
     })
+    expect(bcs.u64().parse(fromBase64(data.inputs[1].Pure?.bytes ?? ''))).toBe('1000')
     expect(data.gasData.payment?.map(ref => ref.objectId)).toEqual([gasCoin.coinObjectId])
     expect(data.expiration?.$kind ?? 'None').toBe('None')
   })
