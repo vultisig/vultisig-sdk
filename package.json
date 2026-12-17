@@ -237,7 +237,7 @@
     "ws@npm:8.21.0": "8.23.0",
     "form-data@npm:^4.0.5": "^4.0.6",
     "hono@npm:^4.11.4": "4.13.7",
-    "undici": "7.30.5",
+    "undici": "7.30.3",
     "source-map-js": "1.2.4",
     "cross-spawn": "7.1.2",
     "basic-ftp": "6.2.6",
