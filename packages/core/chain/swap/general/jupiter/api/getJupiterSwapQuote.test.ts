@@ -8,6 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getJupiterSwapQuote } from './getJupiterSwapQuote'
 import { deriveJupiterFeeAccount, jupiterFeeAccountExists, prependJupiterFeeAta } from './jupiterFeeAta'
 
+const getSolanaTokenAccountRent = vi.hoisted(() => vi.fn())
+
+vi.mock('@vultisig/core-chain/chains/solana/tokenAccountRent', () => ({
+  getSolanaTokenAccountRent,
+}))
+
 vi.mock('./jupiterFeeAta', () => ({
   deriveJupiterFeeAccount: vi.fn(),
   jupiterFeeAccountExists: vi.fn(),
@@ -69,6 +75,7 @@ describe('getJupiterSwapQuote', () => {
       })
     vi.mocked(jupiterFeeAccountExists).mockReset().mockResolvedValue(true)
     vi.mocked(prependJupiterFeeAta).mockReset().mockResolvedValue('prepended-base64-tx')
+    getSolanaTokenAccountRent.mockReset().mockResolvedValue(1_488_440n)
     vi.mocked(assertSafeSolanaSwapTransactionBase64).mockReset().mockResolvedValue(undefined)
 
     vi.stubGlobal(
@@ -120,7 +127,7 @@ describe('getJupiterSwapQuote', () => {
 
   describe('networkFee', () => {
     const baseFee = BigInt(solanaConfig.baseFee)
-    const ataRent = BigInt(solanaConfig.ataRentLamports)
+    const ataRent = 1_488_440n
 
     const getNetworkFee = async (affiliateBps: number) => {
       const quote = await getJupiterSwapQuote({ from: solNative, to: solUsdc, amount: 1_000_000_000n, affiliateBps })
@@ -131,6 +138,7 @@ describe('getJupiterSwapQuote', () => {
     it('is the base fee alone when the fee ATA already exists', async () => {
       expect(await getNetworkFee(50)).toBe(baseFee)
       expect(jupiterFeeAccountExists).toHaveBeenCalledWith(feeAccount)
+      expect(getSolanaTokenAccountRent).not.toHaveBeenCalled()
       // The idempotent create is still prepended: only the estimate changes.
       expect(prependJupiterFeeAta).toHaveBeenCalledOnce()
     })
