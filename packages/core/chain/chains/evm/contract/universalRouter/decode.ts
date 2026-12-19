@@ -1,20 +1,39 @@
-import { AbiCoder, getBytes, hexlify, Interface } from 'ethers'
+import { AbiCoder, getBytes, hexlify, id, Interface } from 'ethers'
 
-import { COMMAND_TYPE_MASK, CONTRACT_BALANCE_SENTINEL, NATIVE_TOKEN_ADDRESS, URCommand, V4Action } from './opcodes'
-import { UniversalRouterSwapIntent } from './types'
+import {
+  ALLOW_REVERT_FLAG,
+  COMMAND_TYPE_MASK,
+  CONTRACT_BALANCE_SENTINEL,
+  NATIVE_TOKEN_ADDRESS,
+  PERMIT2_UNLIMITED_ALLOWANCE,
+  UNIVERSAL_ROUTER_ADDRESS_THIS,
+  UNIVERSAL_ROUTER_MSG_SENDER,
+  URCommand,
+  USE_RESOLVED_AMOUNT_SENTINEL,
+  V4Action,
+} from './opcodes'
+import {
+  UniversalRouterAllowance,
+  UniversalRouterAmount,
+  UniversalRouterPermit2Pull,
+  UniversalRouterPermitDetails,
+  UniversalRouterRecipient,
+  UniversalRouterReview,
+  UniversalRouterReviewAction,
+  UniversalRouterReviewCommand,
+  UniversalRouterReviewedSwap,
+  UniversalRouterSwapIntent,
+} from './types'
 
 /**
  * Universal Router exposes two `execute` variants — one with a deadline and
  * one without. Both take `(bytes commands, bytes[] inputs)` as the first two
  * arguments, which is all we need to decode swap intent.
  */
-const UR_ABI = [
-  'function execute(bytes commands, bytes[] inputs, uint256 deadline)',
-  'function execute(bytes commands, bytes[] inputs)',
-]
-
+const executeSignatures = ['execute(bytes,bytes[],uint256)', 'execute(bytes,bytes[])']
+const executeSelectors = new Set(executeSignatures.map(signature => id(signature).slice(0, 10)))
 const coder = AbiCoder.defaultAbiCoder()
-const urInterface = new Interface(UR_ABI)
+const urInterface = new Interface(executeSignatures.map(signature => `function ${signature}`))
 
 type SwapEntry = {
   fromToken: string
@@ -22,6 +41,11 @@ type SwapEntry = {
   amountIn: bigint
   amountOutMin: bigint
   isExactOut: boolean
+}
+
+type ClassicSwapEntry = SwapEntry & {
+  recipient: string
+  payerIsUser: boolean
 }
 
 type SwapCommandState = {
@@ -58,15 +82,41 @@ const safeDecode = <T>(fn: () => T): T | null => {
   }
 }
 
-const decodeV2Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
+/**
+ * Accept a layout only when re-encoding it reproduces the input. V4 swap
+ * params grew a price-limit field, and the older layout also decodes the new
+ * bytes with the amounts in the wrong position. Extra trailing bytes still match.
+ */
+const decodeLayout = (input: string, type: string): unknown | null => {
+  const decoded = safeDecode(() => coder.decode([type], input))
+  if (!decoded) return null
+  const encoded = safeDecode(() => coder.encode([type], [decoded[0]]))
+  if (!encoded || !input.toLowerCase().startsWith(encoded.toLowerCase())) return null
+  return decoded[0]
+}
+
+const readStatic = (input: string, types: string[]) => {
+  if (getBytes(input).length < types.length * 32) return null
+  return safeDecode(() => coder.decode(types, input))
+}
+
+const decodeV2Swap = (input: string, isExactOut: boolean): ClassicSwapEntry | null => {
   const decoded = safeDecode(() => coder.decode(['address', 'uint256', 'uint256', 'address[]', 'bool'], input))
   if (!decoded) return null
-  const [, amountA, amountB, path] = decoded as unknown as [string, bigint, bigint, string[], boolean]
+  const [recipient, amountA, amountB, path, payerIsUser] = decoded as unknown as [
+    string,
+    bigint,
+    bigint,
+    string[],
+    boolean,
+  ]
+  const routing = { recipient: normalize(recipient), payerIsUser }
   if (!Array.isArray(path) || path.length < 2) return null
   const fromToken = normalize(path[0])
   const toToken = normalize(path[path.length - 1])
   return isExactOut
     ? {
+        ...routing,
         fromToken,
         toToken,
         amountIn: amountB,
@@ -74,6 +124,7 @@ const decodeV2Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
         isExactOut: true,
       }
     : {
+        ...routing,
         fromToken,
         toToken,
         amountIn: amountA,
@@ -82,10 +133,18 @@ const decodeV2Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
       }
 }
 
-const decodeV3Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
+const decodeV3Swap = (input: string, isExactOut: boolean): ClassicSwapEntry | null => {
   const decoded = safeDecode(() => coder.decode(['address', 'uint256', 'uint256', 'bytes', 'bool'], input))
   if (!decoded) return null
-  const [, amountA, amountB, path] = decoded as unknown as [string, bigint, bigint, string, boolean]
+  const [recipient, amountA, amountB, path, payerIsUser] = decoded as unknown as [
+    string,
+    bigint,
+    bigint,
+    string,
+    boolean,
+  ]
+  const routing = { recipient: normalize(recipient), payerIsUser }
+  if (path.length < 88 || (path.length - 42) % 46 !== 0) return null
   const fromToken = firstAddressInV3Path(path)
   const toToken = lastAddressInV3Path(path)
   if (!fromToken || !toToken) return null
@@ -94,6 +153,7 @@ const decodeV3Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
   // the user's perspective.
   if (isExactOut) {
     return {
+      ...routing,
       fromToken: toToken,
       toToken: fromToken,
       amountIn: amountB,
@@ -102,6 +162,7 @@ const decodeV3Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
     }
   }
   return {
+    ...routing,
     fromToken,
     toToken,
     amountIn: amountA,
@@ -112,111 +173,99 @@ const decodeV3Swap = (input: string, isExactOut: boolean): SwapEntry | null => {
 
 const POOL_KEY_TYPE = '(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks)'
 const PATH_KEY_TYPE = '(address intermediateCurrency, uint24 fee, int24 tickSpacing, address hooks, bytes hookData)'
+const V4_EXACT_IN_SINGLE = [
+  `tuple(${POOL_KEY_TYPE} poolKey, bool zeroForOne, uint128 amountIn, uint128 amountOutMinimum, bytes hookData)`,
+  `tuple(${POOL_KEY_TYPE} poolKey, bool zeroForOne, uint128 amountIn, uint128 amountOutMinimum, uint256 minHopPriceX36, bytes hookData)`,
+]
+const V4_EXACT_OUT_SINGLE = [
+  `tuple(${POOL_KEY_TYPE} poolKey, bool zeroForOne, uint128 amountOut, uint128 amountInMaximum, bytes hookData)`,
+  `tuple(${POOL_KEY_TYPE} poolKey, bool zeroForOne, uint128 amountOut, uint128 amountInMaximum, uint256 minHopPriceX36, bytes hookData)`,
+]
+const V4_EXACT_IN = [
+  `tuple(address currencyIn, ${PATH_KEY_TYPE}[] path, uint128 amountIn, uint128 amountOutMinimum)`,
+  `tuple(address currencyIn, ${PATH_KEY_TYPE}[] path, uint256[] minHopPriceX36, uint128 amountIn, uint128 amountOutMinimum)`,
+]
+const V4_EXACT_OUT = [
+  `tuple(address currencyOut, ${PATH_KEY_TYPE}[] path, uint128 amountOut, uint128 amountInMaximum)`,
+  `tuple(address currencyOut, ${PATH_KEY_TYPE}[] path, uint256[] minHopPriceX36, uint128 amountOut, uint128 amountInMaximum)`,
+]
+
+type V4SingleParams = {
+  poolKey: { currency0: string; currency1: string }
+  zeroForOne: boolean
+  amountIn: bigint
+  amountOutMinimum: bigint
+  amountOut: bigint
+  amountInMaximum: bigint
+}
+
+type V4PathParams = {
+  currencyIn: string
+  currencyOut: string
+  path: { intermediateCurrency: string }[]
+  amountIn: bigint
+  amountOutMinimum: bigint
+  amountOut: bigint
+  amountInMaximum: bigint
+}
+
+const firstMatchingLayout = (params: string, types: string[]): unknown | null => {
+  for (const type of types) {
+    const decoded = decodeLayout(params, type)
+    if (decoded) return decoded
+  }
+  return null
+}
+
+const v4SingleTokens = ({ poolKey, zeroForOne }: V4SingleParams) => ({
+  fromToken: normalize(zeroForOne ? poolKey.currency0 : poolKey.currency1),
+  toToken: normalize(zeroForOne ? poolKey.currency1 : poolKey.currency0),
+})
 
 const decodeV4ExactInSingle = (params: string): SwapEntry | null => {
-  const decoded = safeDecode(() =>
-    coder.decode(
-      [`tuple(${POOL_KEY_TYPE} poolKey, bool zeroForOne, uint128 amountIn, uint128 amountOutMinimum, bytes hookData)`],
-      params
-    )
-  )
+  const decoded = firstMatchingLayout(params, V4_EXACT_IN_SINGLE) as V4SingleParams | null
   if (!decoded) return null
-  const [{ poolKey, zeroForOne, amountIn, amountOutMinimum }] = decoded as unknown as [
-    {
-      poolKey: { currency0: string; currency1: string }
-      zeroForOne: boolean
-      amountIn: bigint
-      amountOutMinimum: bigint
-    },
-  ]
-  const fromToken = normalize(zeroForOne ? poolKey.currency0 : poolKey.currency1)
-  const toToken = normalize(zeroForOne ? poolKey.currency1 : poolKey.currency0)
   return {
-    fromToken,
-    toToken,
-    amountIn,
-    amountOutMin: amountOutMinimum,
+    ...v4SingleTokens(decoded),
+    amountIn: decoded.amountIn,
+    amountOutMin: decoded.amountOutMinimum,
     isExactOut: false,
   }
 }
 
 const decodeV4ExactIn = (params: string): SwapEntry | null => {
-  const decoded = safeDecode(() =>
-    coder.decode(
-      [`tuple(address currencyIn, ${PATH_KEY_TYPE}[] path, uint128 amountIn, uint128 amountOutMinimum)`],
-      params
-    )
-  )
-  if (!decoded) return null
-  const [{ currencyIn, path, amountIn, amountOutMinimum }] = decoded as unknown as [
-    {
-      currencyIn: string
-      path: { intermediateCurrency: string }[]
-      amountIn: bigint
-      amountOutMinimum: bigint
-    },
-  ]
-  if (!Array.isArray(path) || path.length === 0) return null
+  const decoded = firstMatchingLayout(params, V4_EXACT_IN) as V4PathParams | null
+  if (!decoded || !Array.isArray(decoded.path) || decoded.path.length === 0) return null
   return {
-    fromToken: normalize(currencyIn),
-    toToken: normalize(path[path.length - 1].intermediateCurrency),
-    amountIn,
-    amountOutMin: amountOutMinimum,
+    fromToken: normalize(decoded.currencyIn),
+    toToken: normalize(decoded.path[decoded.path.length - 1].intermediateCurrency),
+    amountIn: decoded.amountIn,
+    amountOutMin: decoded.amountOutMinimum,
     isExactOut: false,
   }
 }
 
 const decodeV4ExactOutSingle = (params: string): SwapEntry | null => {
-  const decoded = safeDecode(() =>
-    coder.decode(
-      [`tuple(${POOL_KEY_TYPE} poolKey, bool zeroForOne, uint128 amountOut, uint128 amountInMaximum, bytes hookData)`],
-      params
-    )
-  )
+  const decoded = firstMatchingLayout(params, V4_EXACT_OUT_SINGLE) as V4SingleParams | null
   if (!decoded) return null
-  const [{ poolKey, zeroForOne, amountOut, amountInMaximum }] = decoded as unknown as [
-    {
-      poolKey: { currency0: string; currency1: string }
-      zeroForOne: boolean
-      amountOut: bigint
-      amountInMaximum: bigint
-    },
-  ]
-  const fromToken = normalize(zeroForOne ? poolKey.currency0 : poolKey.currency1)
-  const toToken = normalize(zeroForOne ? poolKey.currency1 : poolKey.currency0)
   return {
-    fromToken,
-    toToken,
-    amountIn: amountInMaximum,
-    amountOutMin: amountOut,
+    ...v4SingleTokens(decoded),
+    amountIn: decoded.amountInMaximum,
+    amountOutMin: decoded.amountOut,
     isExactOut: true,
   }
 }
 
 const decodeV4ExactOut = (params: string): SwapEntry | null => {
-  const decoded = safeDecode(() =>
-    coder.decode(
-      [`tuple(address currencyOut, ${PATH_KEY_TYPE}[] path, uint128 amountOut, uint128 amountInMaximum)`],
-      params
-    )
-  )
-  if (!decoded) return null
-  const [{ currencyOut, path, amountOut, amountInMaximum }] = decoded as unknown as [
-    {
-      currencyOut: string
-      path: { intermediateCurrency: string }[]
-      amountOut: bigint
-      amountInMaximum: bigint
-    },
-  ]
-  if (!Array.isArray(path) || path.length === 0) return null
+  const decoded = firstMatchingLayout(params, V4_EXACT_OUT) as V4PathParams | null
+  if (!decoded || !Array.isArray(decoded.path) || decoded.path.length === 0) return null
   // For exact-out, the first PathKey's intermediateCurrency is the token the
   // user spends; the path walks forward to currencyOut.
   return {
-    fromToken: normalize(path[0].intermediateCurrency),
-    toToken: normalize(currencyOut),
-    amountIn: amountInMaximum,
-    amountOutMin: amountOut,
+    fromToken: normalize(decoded.path[0].intermediateCurrency),
+    toToken: normalize(decoded.currencyOut),
+    amountIn: decoded.amountInMaximum,
+    amountOutMin: decoded.amountOut,
     isExactOut: true,
   }
 }
@@ -258,14 +307,13 @@ const decodeWrapEth = (input: string): bigint | null => {
   return amount
 }
 
-type SwapCommandDecoder = (input: string) => SwapEntry | null
+type ClassicSwapCommandDecoder = (input: string) => ClassicSwapEntry | null
 
-const SWAP_COMMAND_DECODERS: Partial<Record<number, SwapCommandDecoder>> = {
+const CLASSIC_SWAP_COMMAND_DECODERS: Partial<Record<number, ClassicSwapCommandDecoder>> = {
   [URCommand.V2_SWAP_EXACT_IN]: input => decodeV2Swap(input, false),
   [URCommand.V2_SWAP_EXACT_OUT]: input => decodeV2Swap(input, true),
   [URCommand.V3_SWAP_EXACT_IN]: input => decodeV3Swap(input, false),
   [URCommand.V3_SWAP_EXACT_OUT]: input => decodeV3Swap(input, true),
-  [URCommand.V4_SWAP]: decodeV4SwapInput,
 }
 
 const createSwapCommandState = (): SwapCommandState => ({
@@ -276,7 +324,7 @@ const createSwapCommandState = (): SwapCommandState => ({
 })
 
 const applySwapCommand = (state: SwapCommandState, command: number, input: string): void => {
-  const decodeSwap = SWAP_COMMAND_DECODERS[command]
+  const decodeSwap = command === URCommand.V4_SWAP ? decodeV4SwapInput : CLASSIC_SWAP_COMMAND_DECODERS[command]
   if (decodeSwap) {
     state.sawKnownCommand = true
     const entry = decodeSwap(input)
@@ -327,6 +375,9 @@ const aggregateSwaps = (swaps: SwapEntry[]): SwapIntentDraft => {
   }
 }
 
+const wrapReplacesAmountIn = (wrapEthAmount: bigint | null, amountIn: bigint): boolean =>
+  wrapEthAmount !== null && (wrapEthAmount !== CONTRACT_BALANCE_SENTINEL || amountIn === CONTRACT_BALANCE_SENTINEL)
+
 const applyWrappedNativeInput = (intent: SwapIntentDraft, wrapEthAmount: bigint | null): void => {
   if (wrapEthAmount === null) return
 
@@ -335,9 +386,27 @@ const applyWrappedNativeInput = (intent: SwapIntentDraft, wrapEthAmount: bigint 
   // The first swap leg's amountIn/amountInMax only covers that leg (wrong when
   // the swap is multi-hop or exact-out), so prefer the wrap amount whenever it
   // isn't a "use router balance" sentinel.
-  if (wrapEthAmount !== CONTRACT_BALANCE_SENTINEL || intent.amountIn === CONTRACT_BALANCE_SENTINEL) {
+  if (wrapReplacesAmountIn(wrapEthAmount, intent.amountIn)) {
     intent.amountIn = wrapEthAmount
   }
+}
+
+/**
+ * A resolved specified amount is chosen by RESOLVE. Summing it with a literal
+ * leg hides the sentinel, so each leg is checked before aggregation. WRAP_ETH
+ * replaces an exact-in amount, and that replacement is checked after it is applied.
+ */
+const hasResolvedSpecifiedLeg = (
+  swaps: SwapEntry[],
+  wrapEthAmount: bigint | null,
+  aggregatedAmountIn: bigint
+): boolean => {
+  const wrapReplacesInput = wrapReplacesAmountIn(wrapEthAmount, aggregatedAmountIn)
+  return swaps.some(swap =>
+    swap.isExactOut
+      ? swap.amountOutMin === USE_RESOLVED_AMOUNT_SENTINEL
+      : !wrapReplacesInput && swap.amountIn === USE_RESOLVED_AMOUNT_SENTINEL
+  )
 }
 
 const resolveUnwrappedNativeOutput = (intent: SwapIntentDraft, wrapEthAmount: bigint | null): string => {
@@ -382,10 +451,19 @@ export const decodeUniversalRouterExecute = (calldata: string): UniversalRouterS
   if (!commandState.sawKnownCommand || commandState.swaps.length === 0) return null
 
   const intent = aggregateSwaps(commandState.swaps)
+  if (hasResolvedSpecifiedLeg(commandState.swaps, commandState.wrapEthAmount, intent.amountIn)) return null
   applyWrappedNativeInput(intent, commandState.wrapEthAmount)
   if (commandState.sawUnwrapWeth) {
     intent.toToken = resolveUnwrappedNativeOutput(intent, commandState.wrapEthAmount)
   }
+
+  // A resolved amount is chosen by an earlier RESOLVE command. Publishing the
+  // sentinel word would show uint128 max as the user's trade size.
+  // WRAP_ETH replaces amountIn for exact-out as well as exact-in. The check
+  // below reads amountOutMin for exact-out, so a resolved wrap is rejected here.
+  if (commandState.wrapEthAmount === USE_RESOLVED_AMOUNT_SENTINEL) return null
+  const specifiedAmount = intent.isExactOut ? intent.amountOutMin : intent.amountIn
+  if (specifiedAmount === USE_RESOLVED_AMOUNT_SENTINEL) return null
 
   return {
     fromToken: intent.fromToken,
@@ -394,4 +472,451 @@ export const decodeUniversalRouterExecute = (calldata: string): UniversalRouterS
     amountOutMin: intent.amountOutMin,
     isExactOut: intent.isExactOut,
   }
+}
+
+const unrecognized: UniversalRouterReviewAction = { kind: 'unrecognized' }
+const MAX_REVIEW_DEPTH = 4
+const PERMIT_DETAILS = 'tuple(address token, uint160 amount, uint48 expiration, uint48 nonce)'
+const ACROSS_DEPOSIT =
+  'tuple(address depositor, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, address exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes message, bool useNative)'
+
+const recipientOf = (address: string): UniversalRouterRecipient => {
+  const normalized = normalize(address)
+  if (normalized === UNIVERSAL_ROUTER_MSG_SENDER) return { kind: 'msgSender' }
+  if (normalized === UNIVERSAL_ROUTER_ADDRESS_THIS) return { kind: 'router' }
+  return { kind: 'address', address: normalized }
+}
+
+/** Permit2 receives this address unchanged, so address(1) and address(2) stay literal grantees. */
+const literalAddress = (address: string): Extract<UniversalRouterRecipient, { kind: 'address' }> => ({
+  kind: 'address',
+  address: normalize(address),
+})
+
+const literalAmount = (value: bigint): UniversalRouterAmount => ({ kind: 'literal', value })
+
+/** Exact amounts the router may rewrite. Minimums and portions stay literal. */
+const classifySpecifiedAmount = (value: bigint, protocol: 'v2' | 'v3' | 'v4'): UniversalRouterAmount => {
+  if (value === USE_RESOLVED_AMOUNT_SENTINEL) return { kind: 'resolved' }
+  if (value === CONTRACT_BALANCE_SENTINEL) return { kind: 'contractBalance' }
+  if (protocol === 'v4' && value === 0n) return { kind: 'openDelta' }
+  return literalAmount(value)
+}
+
+const allowanceOf = (value: bigint): UniversalRouterAllowance =>
+  value === PERMIT2_UNLIMITED_ALLOWANCE ? { kind: 'unlimited' } : { kind: 'literal', value }
+
+const word = (decoded: readonly unknown[] | null, index: number): unknown => decoded?.[index]
+
+const addressWord = (decoded: readonly unknown[] | null, index: number): string | null => {
+  const value = word(decoded, index)
+  return typeof value === 'string' ? value : null
+}
+
+const amountWord = (decoded: readonly unknown[] | null, index: number): bigint | null => {
+  const value = word(decoded, index)
+  return typeof value === 'bigint' ? value : null
+}
+
+const decodeClassicSwapReview = (
+  input: string,
+  protocol: 'v2' | 'v3',
+  isExactOut: boolean
+): UniversalRouterReviewAction => {
+  const entry = (protocol === 'v2' ? decodeV2Swap : decodeV3Swap)(input, isExactOut)
+  if (!entry) return unrecognized
+  const swap: UniversalRouterReviewedSwap = {
+    protocol,
+    fromToken: entry.fromToken,
+    toToken: entry.toToken,
+    amountIn: isExactOut ? literalAmount(entry.amountIn) : classifySpecifiedAmount(entry.amountIn, protocol),
+    amountOutMin: isExactOut
+      ? classifySpecifiedAmount(entry.amountOutMin, protocol)
+      : literalAmount(entry.amountOutMin),
+    isExactOut: entry.isExactOut,
+    recipient: recipientOf(entry.recipient),
+    payer: entry.payerIsUser ? 'user' : 'router',
+  }
+  return { kind: 'swap', swap }
+}
+
+const routerTokenPayment = (
+  payment: 'transfer' | 'wrap' | 'unwrapExact',
+  token: string,
+  recipient: string,
+  amount: bigint
+): UniversalRouterReviewAction => ({
+  kind: 'payment',
+  payment,
+  source: 'router',
+  token: normalize(token),
+  recipient: recipientOf(recipient),
+  amount: classifySpecifiedAmount(amount, 'v2'),
+})
+
+const decodeTransfer = (input: string): UniversalRouterReviewAction => {
+  const decoded = readStatic(input, ['address', 'address', 'uint256'])
+  const token = addressWord(decoded, 0)
+  const recipient = addressWord(decoded, 1)
+  const amount = amountWord(decoded, 2)
+  if (!token || !recipient || amount === null) return unrecognized
+  return routerTokenPayment('transfer', token, recipient, amount)
+}
+
+const decodePermit2Transfer = (input: string): UniversalRouterReviewAction => {
+  const decoded = readStatic(input, ['address', 'address', 'uint160'])
+  const token = addressWord(decoded, 0)
+  const recipient = addressWord(decoded, 1)
+  const amount = amountWord(decoded, 2)
+  if (!token || !recipient || amount === null) return unrecognized
+  return {
+    kind: 'payment',
+    payment: 'permit2Transfer',
+    source: 'user',
+    token: normalize(token),
+    recipient: recipientOf(recipient),
+    amount: classifySpecifiedAmount(amount, 'v2'),
+  }
+}
+
+const decodeSweepOrUnwrap = (input: string, payment: 'sweep' | 'unwrap'): UniversalRouterReviewAction => {
+  const native = payment === 'unwrap'
+  const decoded = readStatic(input, native ? ['address', 'uint256'] : ['address', 'address', 'uint256'])
+  const token = native ? NATIVE_TOKEN_ADDRESS : addressWord(decoded, 0)
+  const recipient = addressWord(decoded, native ? 0 : 1)
+  const amountMinimum = amountWord(decoded, native ? 1 : 2)
+  if (!token || !recipient || amountMinimum === null) return unrecognized
+  return {
+    kind: 'payment',
+    payment,
+    source: 'router',
+    token: normalize(token),
+    recipient: recipientOf(recipient),
+    amountMinimum,
+  }
+}
+
+const decodeWrapOrUnwrapExact = (input: string, payment: 'wrap' | 'unwrapExact'): UniversalRouterReviewAction => {
+  const decoded = readStatic(input, ['address', 'uint256'])
+  const recipient = addressWord(decoded, 0)
+  const amount = amountWord(decoded, 1)
+  if (!recipient || amount === null) return unrecognized
+  return routerTokenPayment(payment, NATIVE_TOKEN_ADDRESS, recipient, amount)
+}
+
+const decodePayPortion = (input: string, fullPrecision: boolean): UniversalRouterReviewAction => {
+  const decoded = readStatic(input, ['address', 'address', 'uint256'])
+  const token = addressWord(decoded, 0)
+  const recipient = addressWord(decoded, 1)
+  const portion = amountWord(decoded, 2)
+  if (!token || !recipient || portion === null) return unrecognized
+  return fullPrecision
+    ? {
+        kind: 'payment',
+        payment: 'payPortionFull',
+        source: 'router',
+        token: normalize(token),
+        recipient: recipientOf(recipient),
+        portion,
+      }
+    : {
+        kind: 'payment',
+        payment: 'payPortion',
+        source: 'router',
+        token: normalize(token),
+        recipient: recipientOf(recipient),
+        bips: portion,
+      }
+}
+
+const decodePermit2Batch = (input: string): UniversalRouterReviewAction => {
+  const decoded = safeDecode(() =>
+    coder.decode(['tuple(address from, address to, uint160 amount, address token)[]'], input)
+  )
+  const rows = decoded?.[0] as unknown as { from: string; to: string; amount: bigint; token: string }[] | undefined
+  if (!Array.isArray(rows)) return unrecognized
+  const transfers: UniversalRouterPermit2Pull[] = rows.map(row => ({
+    from: normalize(row.from),
+    token: normalize(row.token),
+    recipient: recipientOf(row.to),
+    amount: classifySpecifiedAmount(row.amount, 'v2'),
+  }))
+  return { kind: 'permit2Batch', source: 'user', transfers }
+}
+
+const permitDetailsOf = (row: {
+  token: string
+  amount: bigint
+  expiration: bigint
+  nonce: bigint
+}): UniversalRouterPermitDetails => ({
+  token: normalize(row.token),
+  allowance: allowanceOf(row.amount),
+  expiration: row.expiration,
+  nonce: row.nonce,
+})
+
+const decodePermit2Allowance = (input: string): UniversalRouterReviewAction => {
+  const decoded = safeDecode(() =>
+    coder.decode(['address', 'uint160', 'uint48', 'uint48', 'address', 'uint256', 'bytes'], input)
+  )
+  const token = addressWord(decoded, 0)
+  const amount = amountWord(decoded, 1)
+  const expiration = amountWord(decoded, 2)
+  const nonce = amountWord(decoded, 3)
+  const spender = addressWord(decoded, 4)
+  const sigDeadline = amountWord(decoded, 5)
+  if (!token || amount === null || expiration === null || nonce === null || !spender || sigDeadline === null) {
+    return unrecognized
+  }
+  return {
+    kind: 'permit2Allowance',
+    token: normalize(token),
+    spender: literalAddress(spender),
+    allowance: allowanceOf(amount),
+    expiration,
+    nonce,
+    sigDeadline,
+  }
+}
+
+const decodePermit2AllowanceBatch = (input: string): UniversalRouterReviewAction => {
+  const decoded = safeDecode(() =>
+    coder.decode([`tuple(${PERMIT_DETAILS}[] details, address spender, uint256 sigDeadline)`, 'bytes'], input)
+  )
+  const permit = decoded?.[0] as unknown as
+    | { details: UniversalRouterPermitDetails[]; spender: string; sigDeadline: bigint }
+    | undefined
+  if (!permit || !Array.isArray(permit.details) || typeof permit.spender !== 'string') return unrecognized
+  const details = permit.details.map(row =>
+    permitDetailsOf(row as unknown as { token: string; amount: bigint; expiration: bigint; nonce: bigint })
+  )
+  return {
+    kind: 'permit2AllowanceBatch',
+    spender: literalAddress(permit.spender),
+    sigDeadline: permit.sigDeadline,
+    details,
+  }
+}
+
+const decodeAcrossDeposit = (input: string): UniversalRouterReviewAction => {
+  const decoded = decodeLayout(input, ACROSS_DEPOSIT) as {
+    depositor: string
+    recipient: string
+    inputToken: string
+    outputToken: string
+    inputAmount: bigint
+    outputAmount: bigint
+    destinationChainId: bigint
+    useNative: boolean
+  } | null
+  if (!decoded) return unrecognized
+  return {
+    kind: 'acrossDeposit',
+    depositor: normalize(decoded.depositor),
+    recipient: normalize(decoded.recipient),
+    inputToken: normalize(decoded.inputToken),
+    outputToken: normalize(decoded.outputToken),
+    inputAmount: classifySpecifiedAmount(decoded.inputAmount, 'v2'),
+    outputAmount: decoded.outputAmount,
+    destinationChainId: decoded.destinationChainId,
+    useNative: decoded.useNative,
+  }
+}
+
+const decodeResolve = (input: string): UniversalRouterReviewAction => {
+  const decoded = safeDecode(() => coder.decode(['address', 'bytes'], input))
+  const resolver = addressWord(decoded, 0)
+  if (!resolver) return unrecognized
+  return { kind: 'resolve', resolver: normalize(resolver) }
+}
+
+const decodeV4Payer = (action: number, payload: string): { token: string; payer: 'user' | 'router' } | null => {
+  if (action === V4Action.SETTLE_ALL) {
+    const decoded = readStatic(payload, ['address', 'uint256'])
+    const token = addressWord(decoded, 0)
+    return token ? { token: normalize(token), payer: 'user' } : null
+  }
+  if (action !== V4Action.SETTLE) return null
+  const decoded = readStatic(payload, ['address', 'uint256', 'bool'])
+  const token = addressWord(decoded, 0)
+  if (!token || typeof word(decoded, 2) !== 'boolean') return null
+  return { token: normalize(token), payer: word(decoded, 2) ? 'user' : 'router' }
+}
+
+type V4Take = { token: string; recipient: UniversalRouterRecipient; portion: boolean }
+
+const decodeV4Take = (action: number, payload: string): V4Take | null => {
+  const portion = action === V4Action.TAKE_PORTION
+  const take = action === V4Action.TAKE || action === V4Action.TAKE_ALL || portion
+  if (!take) return null
+  // Current TAKE_ALL pays the caller and carries only currency plus a minimum.
+  // The older layout names the recipient in a third word.
+  if (action === V4Action.TAKE_ALL && getBytes(payload).length < 96) {
+    const decoded = readStatic(payload, ['address', 'uint256'])
+    const token = addressWord(decoded, 0)
+    return token ? { token: normalize(token), recipient: { kind: 'msgSender' }, portion } : null
+  }
+  const decoded = readStatic(payload, ['address', 'address', 'uint256'])
+  const token = addressWord(decoded, 0)
+  const recipient = addressWord(decoded, 1)
+  if (!token || !recipient) return null
+  return { token: normalize(token), recipient: recipientOf(recipient), portion }
+}
+
+const v4SwapAction = (action: number): ((params: string) => SwapEntry | null) | null => {
+  if (action === V4Action.SWAP_EXACT_IN_SINGLE) return decodeV4ExactInSingle
+  if (action === V4Action.SWAP_EXACT_IN) return decodeV4ExactIn
+  if (action === V4Action.SWAP_EXACT_OUT_SINGLE) return decodeV4ExactOutSingle
+  if (action === V4Action.SWAP_EXACT_OUT) return decodeV4ExactOut
+  return null
+}
+
+type V4Payer = { token: string; payer: 'user' | 'router' }
+
+type V4Plan = { swap: SwapEntry; payers: V4Payer[]; takes: V4Take[] }
+
+/** One swap, and every action decoded. A second swap or an unread action hides the plan. */
+const readV4Plan = (actionBytes: Uint8Array, params: readonly string[]): V4Plan | null => {
+  const payers: V4Payer[] = []
+  const takes: V4Take[] = []
+  let swap: SwapEntry | null = null
+  for (let index = 0; index < actionBytes.length; index++) {
+    const action = actionBytes[index]
+    const payload = params[index]
+    const readSwap = v4SwapAction(action)
+    if (readSwap) {
+      const entry = readSwap(payload)
+      if (!entry || swap) return null
+      swap = entry
+      continue
+    }
+    if (action === V4Action.SETTLE || action === V4Action.SETTLE_ALL) {
+      const payer = decodeV4Payer(action, payload)
+      if (!payer) return null
+      payers.push(payer)
+      continue
+    }
+    const take = decodeV4Take(action, payload)
+    if (!take) return null
+    takes.push(take)
+  }
+  return swap ? { swap, payers, takes } : null
+}
+
+const sameRecipient = (left: UniversalRouterRecipient, right: UniversalRouterRecipient): boolean => {
+  if (left.kind === 'address' && right.kind === 'address') return left.address === right.address
+  return left.kind === right.kind
+}
+
+/** A settle for another currency does not say who funds this swap. */
+const payerFor = (payers: V4Payer[], token: string): 'user' | 'router' | 'unspecified' => {
+  const matched = payers.filter(payer => payer.token === token)
+  const first = matched[0]
+  if (!first || matched.some(payer => payer.payer !== first.payer)) return 'unspecified'
+  return first.payer
+}
+
+/** Portion takes are fee splits. Disagreeing full takes do not name one recipient. */
+const recipientFor = (takes: V4Take[], token: string): UniversalRouterRecipient => {
+  const fullTakes = takes.filter(take => !take.portion && take.token === token)
+  const first = fullTakes[0]
+  if (!first || fullTakes.some(take => !sameRecipient(take.recipient, first.recipient))) {
+    return { kind: 'unspecified' }
+  }
+  return first.recipient
+}
+
+const reviewedV4Swap = (plan: V4Plan): UniversalRouterReviewedSwap => ({
+  protocol: 'v4',
+  fromToken: plan.swap.fromToken,
+  toToken: plan.swap.toToken,
+  amountIn: plan.swap.isExactOut
+    ? literalAmount(plan.swap.amountIn)
+    : classifySpecifiedAmount(plan.swap.amountIn, 'v4'),
+  amountOutMin: plan.swap.isExactOut
+    ? classifySpecifiedAmount(plan.swap.amountOutMin, 'v4')
+    : literalAmount(plan.swap.amountOutMin),
+  isExactOut: plan.swap.isExactOut,
+  recipient: recipientFor(plan.takes, plan.swap.toToken),
+  payer: payerFor(plan.payers, plan.swap.fromToken),
+})
+
+const decodeV4Review = (input: string): UniversalRouterReviewAction => {
+  const outer = safeDecode(() => coder.decode(['bytes', 'bytes[]'], input))
+  if (!outer) return unrecognized
+  const [actions, params] = outer as unknown as [string, string[]]
+  const actionBytes = getBytes(actions)
+  if (actionBytes.length !== params.length) return unrecognized
+  const plan = readV4Plan(actionBytes, params)
+  if (!plan) return unrecognized
+  return { kind: 'swap', swap: reviewedV4Swap(plan) }
+}
+
+const reviewCommands = (
+  commands: Uint8Array,
+  inputs: readonly string[],
+  depth: number
+): UniversalRouterReviewCommand[] =>
+  Array.from(commands, (command, index) => ({
+    opcode: command & COMMAND_TYPE_MASK,
+    allowRevert: (command & ALLOW_REVERT_FLAG) !== 0,
+    action: safeDecode(() => decodeReviewAction(command & COMMAND_TYPE_MASK, inputs[index], depth)) ?? unrecognized,
+  }))
+
+const decodeSubPlan = (input: string, depth: number): UniversalRouterReviewAction => {
+  if (depth >= MAX_REVIEW_DEPTH) return unrecognized
+  const decoded = safeDecode(() => coder.decode(['bytes', 'bytes[]'], input))
+  if (!decoded) return unrecognized
+  const [commandsHex, nestedInputs] = decoded as unknown as [string, string[]]
+  const commands = getBytes(commandsHex)
+  if (commands.length !== nestedInputs.length) return unrecognized
+  return { kind: 'subPlan', commands: reviewCommands(commands, nestedInputs, depth + 1) }
+}
+
+const reviewDecoders: Partial<Record<number, (input: string, depth: number) => UniversalRouterReviewAction>> = {
+  [URCommand.V3_SWAP_EXACT_IN]: input => decodeClassicSwapReview(input, 'v3', false),
+  [URCommand.V3_SWAP_EXACT_OUT]: input => decodeClassicSwapReview(input, 'v3', true),
+  [URCommand.V2_SWAP_EXACT_IN]: input => decodeClassicSwapReview(input, 'v2', false),
+  [URCommand.V2_SWAP_EXACT_OUT]: input => decodeClassicSwapReview(input, 'v2', true),
+  [URCommand.PERMIT2_TRANSFER_FROM]: decodePermit2Transfer,
+  [URCommand.PERMIT2_PERMIT_BATCH]: decodePermit2AllowanceBatch,
+  [URCommand.SWEEP]: input => decodeSweepOrUnwrap(input, 'sweep'),
+  [URCommand.TRANSFER]: decodeTransfer,
+  [URCommand.PAY_PORTION]: input => decodePayPortion(input, false),
+  [URCommand.PAY_PORTION_FULL_PRECISION]: input => decodePayPortion(input, true),
+  [URCommand.PERMIT2_PERMIT]: decodePermit2Allowance,
+  [URCommand.WRAP_ETH]: input => decodeWrapOrUnwrapExact(input, 'wrap'),
+  [URCommand.UNWRAP_WETH]: input => decodeSweepOrUnwrap(input, 'unwrap'),
+  [URCommand.PERMIT2_TRANSFER_FROM_BATCH]: decodePermit2Batch,
+  [URCommand.UNWRAP_WETH_EXACT]: input => decodeWrapOrUnwrapExact(input, 'unwrapExact'),
+  [URCommand.V4_SWAP]: decodeV4Review,
+  [URCommand.RESOLVE]: decodeResolve,
+  [URCommand.EXECUTE_SUB_PLAN]: decodeSubPlan,
+  [URCommand.ACROSS_V4_DEPOSIT_V3]: decodeAcrossDeposit,
+}
+
+const decodeReviewAction = (opcode: number, input: string, depth: number): UniversalRouterReviewAction =>
+  reviewDecoders[opcode]?.(input, depth) ?? unrecognized
+
+/**
+ * Reads the commands submitted to Universal Router execute, in order.
+ * Amount fields distinguish literal values from router-balance, resolved, and
+ * open-delta sentinels. Commands this decoder cannot interpret stay visible.
+ */
+export const decodeUniversalRouterReview = (calldata: string): UniversalRouterReview | null => {
+  if (!calldata?.startsWith('0x') || calldata.length < 10) return null
+  if (!executeSelectors.has(calldata.slice(0, 10).toLowerCase())) return null
+
+  const execute = safeDecode(() => {
+    const parsed = urInterface.parseTransaction({ data: calldata })
+    if (!parsed) return null
+    const commands = getBytes(parsed.args[0])
+    const inputs: readonly string[] = parsed.args[1]
+    if (commands.length !== inputs.length) return null
+    return { commands, inputs }
+  })
+  if (!execute) return { kind: 'invalid' }
+
+  return { kind: 'decoded', commands: reviewCommands(execute.commands, execute.inputs, 0) }
 }
