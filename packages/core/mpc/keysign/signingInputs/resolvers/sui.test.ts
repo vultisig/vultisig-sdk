@@ -2,6 +2,7 @@ import { Buffer } from 'buffer'
 
 import { create } from '@bufbuild/protobuf'
 import { Chain } from '@vultisig/core-chain/Chain'
+import { buildSuiAddressBalanceTransfer } from '@vultisig/core-chain/chains/sui/addressBalanceTransfer'
 import { getSuiTransactionDataDigest } from '@vultisig/core-chain/chains/sui/sign'
 import { getCoinType } from '@vultisig/core-chain/coin/coinType'
 import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
@@ -37,7 +38,7 @@ let walletCore: WalletCore
 let publicKey: PublicKey
 let signer: string
 
-const buildSignSuiPayload = () =>
+const buildSignSuiPayload = (unsignedTxMsg = UNSIGNED_TX_MSG) =>
   create(KeysignPayloadSchema, {
     coin: create(CoinSchema, {
       chain: Chain.Sui,
@@ -49,7 +50,7 @@ const buildSignSuiPayload = () =>
     }),
     signData: {
       case: 'signSui',
-      value: create(SignSuiSchema, { unsignedTxMsg: UNSIGNED_TX_MSG }),
+      value: create(SignSuiSchema, { unsignedTxMsg }),
     },
   })
 
@@ -268,5 +269,102 @@ describe('getSuiChainSpecific — signSui (pre-built PTB)', () => {
     // transaction whose bytes are otherwise signable.
     expect(chainSpecific.gasBudget).toBe('')
     expect(chainSpecific.referenceGasPrice).toBe('')
+  })
+})
+
+// The SIP-58 layouts pinned byte for byte in `addressBalanceTransfer.test.ts`,
+// rebuilt here so the digest WalletCore signs is pinned too.
+const addressBalanceNetwork = {
+  sender: `0x${'0'.repeat(63)}a`,
+  recipient: `0x${'0'.repeat(63)}1`,
+  gasPrice: 100n,
+  gasBudget: 3_000_000n,
+  epoch: 1332n,
+  chainIdentifier: '4btiuiMPvEENsttpZC7CZ53DruC3MAgfznDbASZ7DR6S',
+  nonce: 12345678,
+}
+const USDC_TYPE = '0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC'
+const layoutCoin = (id: number, balance: bigint, coinType = SUI_TYPE) => ({
+  coinType,
+  coinObjectId: `0x${id.toString(16).padStart(64, '0')}`,
+  version: `${id}`,
+  digest: '5PLj4rE6ZP1AXwT9CkyzX1zNvfSFVAKUB7T5uf5RCXvY',
+  balance: balance.toString(),
+})
+
+describe('getSuiSigningInputs — SIP-58 address-balance layouts', () => {
+  it.each([
+    [
+      'SUI from the address balance',
+      {
+        coinType: SUI_TYPE,
+        amount: 1_000_000_000n,
+        coinInputs: [],
+        withdrawAmount: 1_000_000_000n,
+        gasCoinAmount: 0n,
+        gasPayment: [],
+      },
+      'a3413ced37d290efe20104851a3665a2ab11bd820535ca3ab3dd3139e30327cb',
+    ],
+    [
+      'USDC from the address balance',
+      {
+        coinType: USDC_TYPE,
+        amount: 1_000_000n,
+        coinInputs: [],
+        withdrawAmount: 1_000_000n,
+        gasCoinAmount: 0n,
+        gasPayment: [],
+      },
+      'edfb64b0b60acf0e0b520f7c3c88dbdf974e2f64391c8c6ecd5700fbccd443eb',
+    ],
+    [
+      'SUI owned coin + address balance',
+      {
+        coinType: SUI_TYPE,
+        amount: 1_000n,
+        coinInputs: [layoutCoin(1, 400n)],
+        withdrawAmount: 600n,
+        gasCoinAmount: 0n,
+        gasPayment: [],
+      },
+      '616a0e851e3446c5ce79a149900c98db705e1e02f41a35c0b2d3ee9181ca5f14',
+    ],
+    [
+      'USDC owned coin + address balance',
+      {
+        coinType: USDC_TYPE,
+        amount: 1_000_000n,
+        coinInputs: [layoutCoin(2, 400_000n, USDC_TYPE)],
+        withdrawAmount: 600_000n,
+        gasCoinAmount: 0n,
+        gasPayment: [],
+      },
+      'e7a067ea64f3d345b756ac41e1eed7bddd351e61431c24057f874ba477474657',
+    ],
+    [
+      'SUI address balance topped up from the gas coin',
+      {
+        coinType: SUI_TYPE,
+        amount: 1_000n,
+        coinInputs: [],
+        withdrawAmount: 200n,
+        gasCoinAmount: 800n,
+        gasPayment: [layoutCoin(7, 5_000_000n)],
+      },
+      'b66521895db20cc48f659de4ced26ba9f96e31ac45625574a43eb3a15ef2b8eb',
+    ],
+  ])('signs %s over the transaction-intent digest of its exact bytes', async (_, funding, digestHex) => {
+    const bytes = await buildSuiAddressBalanceTransfer({ ...addressBalanceNetwork, ...funding })
+    const [txInputData] = await getEncodedSigningInputs({
+      keysignPayload: buildSignSuiPayload(Buffer.from(bytes).toString('base64')),
+      walletCore,
+    })
+
+    const hashes = getPreSigningHashes({ walletCore, chain: Chain.Sui, txInputData })
+
+    expect(hashes).toHaveLength(1)
+    expect(hex(hashes[0])).toBe(hex(getSuiTransactionDataDigest(bytes)))
+    expect(hex(hashes[0])).toBe(digestHex)
   })
 })
