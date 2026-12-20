@@ -18,9 +18,9 @@ export class SwapKitNoEligibleRoutesError extends Error {
 export class SwapKitFeeShapeError extends Error {}
 
 /**
- * The SwapKit pair is structurally supported (per the cached `/providers`
- * snapshot) but no route was returned — i.e. the amount is below the provider
- * minimum. Synthetic: never decoded from a SwapKit response, only raised by
+ * One SwapKit provider lists both tokens (per the cached `/providers` and
+ * `/tokens` snapshots) but no route was returned — i.e. the amount is below the
+ * provider minimum. Synthetic: never decoded from a SwapKit response, only raised by
  * `getSwapKitQuote` after the pair cross-check. Mirrors vultisig-ios #4418.
  */
 export class SwapKitAmountBelowMinimumError extends Error {

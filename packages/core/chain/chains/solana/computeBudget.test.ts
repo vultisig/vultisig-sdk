@@ -1,7 +1,9 @@
 import {
   ComputeBudgetProgram,
+  Ed25519Program,
   Keypair,
   PublicKey,
+  Secp256k1Program,
   SystemProgram,
   TransactionInstruction,
   TransactionMessage,
@@ -27,6 +29,96 @@ const v0Message = (instructions: TransactionInstruction[]) =>
 const decode = (base64: string) => VersionedTransaction.deserialize(Buffer.from(base64, 'base64')).message
 
 describe('getSolanaMessageFee', () => {
+  const secp256r1ProgramId = new PublicKey('Secp256r1SigVerify1111111111111111111111111')
+  const verification = (programId: PublicKey, signatures = 1) =>
+    new TransactionInstruction({ programId, keys: [], data: Buffer.from([signatures]) })
+
+  // Signature counts are charged before execution, even if the precompile fails.
+  it.each([Ed25519Program.programId, Secp256k1Program.programId, secp256r1ProgramId])(
+    'charges precompile signatures for %s',
+    programId => {
+      expect(getSolanaMessageFee(v0Message([verification(programId, 3)]))).toBe(20_000n)
+    }
+  )
+
+  it('adds all precompile signatures to multiple transaction signers', () => {
+    expect(
+      getSolanaMessageFee(
+        v0Message([
+          transfer(cosigner),
+          verification(Ed25519Program.programId, 2),
+          verification(Secp256k1Program.programId, 3),
+          verification(secp256r1ProgramId, 1),
+        ])
+      )
+    ).toBe(40_000n)
+  })
+
+  it('keeps explicit priority fees alongside precompile verification fees', () => {
+    expect(
+      getSolanaMessageFee(
+        v0Message([
+          ComputeBudgetProgram.setComputeUnitLimit({ units: 300_000 }),
+          ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1_234_567 }),
+          verification(Ed25519Program.programId),
+        ])
+      )
+    ).toBe(380_371n)
+  })
+
+  it('does not infer signatures from unrelated program data or empty precompile data', () => {
+    const empty = new TransactionInstruction({ programId: Ed25519Program.programId, keys: [], data: Buffer.alloc(0) })
+    expect(getSolanaMessageFee(v0Message([empty, verification(memoProgramId, 255)]))).toBe(5_000n)
+  })
+
+  it('counts precompile signatures in legacy messages', () => {
+    const message = new TransactionMessage({
+      payerKey: payer,
+      recentBlockhash,
+      instructions: [verification(Ed25519Program.programId)],
+    }).compileToLegacyMessage()
+    expect(getSolanaMessageFee(message)).toBe(10_000n)
+  })
+
+  // Mainnet getFeeForMessage receipts, 2026-12-08 (Agave 4.5.0-rc.1).
+  it.each([Ed25519Program.programId, Secp256k1Program.programId])(
+    'uses the small default allocation for precompile %s',
+    programId => {
+      expect(
+        getSolanaMessageFee(
+          v0Message([ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1_000_000 }), verification(programId)])
+        )
+      ).toBe(16_000n)
+    }
+  )
+
+  it.each([
+    'BPFLoaderUpgradeab1e11111111111111111111111',
+    'BPFLoader1111111111111111111111111111111111',
+    'BPFLoader2111111111111111111111111111111111',
+    'LoaderV411111111111111111111111111111111111',
+  ])('uses the small default allocation for loader %s', program => {
+    expect(
+      getSolanaMessageFee(
+        v0Message([
+          ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1_000_000 }),
+          verification(new PublicKey(program), 0),
+        ])
+      )
+    ).toBe(11_000n)
+  })
+
+  it('preserves the current mainnet Vote allocation rather than treating it as a small builtin', () => {
+    expect(
+      getSolanaMessageFee(
+        v0Message([
+          ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1_000_000 }),
+          verification(new PublicKey('Vote111111111111111111111111111111111111111'), 0),
+        ])
+      )
+    ).toBe(208_000n)
+  })
+
   it('charges the base fee alone when no unit price is set', () => {
     expect(getSolanaMessageFee(v0Message([transfer()]))).toBe(5_000n)
   })
