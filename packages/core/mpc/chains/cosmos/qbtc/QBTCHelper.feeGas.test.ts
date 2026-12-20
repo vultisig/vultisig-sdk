@@ -23,8 +23,10 @@
 import { Buffer } from 'buffer'
 import { create } from '@bufbuild/protobuf'
 import { AuthInfo } from 'cosmjs-types/cosmos/tx/v1beta1/tx'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { getQbtcChainSpecific } from '../../../keysign/chainSpecific/resolvers/qbtc'
+import { getQbtcFeeAmount } from '../../../keysign/fee/resolvers/qbtc'
 import { CosmosSpecificSchema, TransactionType } from '../../../types/vultisig/keysign/v1/blockchain_specific_pb'
 import { CoinSchema } from '../../../types/vultisig/keysign/v1/coin_pb'
 import { KeysignPayloadSchema } from '../../../types/vultisig/keysign/v1/keysign_message_pb'
@@ -166,4 +168,62 @@ describe('QBTCHelper — fee/gas split golden vectors (sdk#1366)', () => {
     expect(fee.amount).toBe('2500')
     expect(fee.gasLimit).toBe('300000')
   })
+})
+
+describe('QBTC native send fee pricing', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const mockNode = (minimumGasPrice: string) => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.includes('/cosmos/auth/v1beta1/accounts/')) {
+        return Response.json({ account: { address: SENDER, account_number: '7', sequence: '3' } })
+      }
+      if (url.endsWith('/blocks/latest')) {
+        return Response.json({ block: { header: { height: '12345', time: '2026-07-16T00:00:00.000Z' } } })
+      }
+      if (url.endsWith('/node/v1beta1/config')) {
+        return Response.json({ minimum_gas_price: minimumGasPrice })
+      }
+      throw new Error(`Unexpected RPC request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchImpl)
+    return fetchImpl
+  }
+
+  it.each([
+    ['0.002500000000000000qbtc', 750n],
+    ['', 7500n],
+  ])('quotes and signs the same amount for gas price "%s"', async (minimumGasPrice, expectedFee) => {
+    mockNode(minimumGasPrice)
+    const payload = buildPayload()
+    const walletCore = {} as never
+    const cosmosSpecific = await getQbtcChainSpecific({ keysignPayload: payload, walletCore })
+    payload.blockchainSpecific = { case: 'cosmosSpecific', value: cosmosSpecific }
+
+    expect(getQbtcFeeAmount({ keysignPayload: payload, walletCore })).toBe(expectedFee)
+    expect(cosmosSpecific.gasLimit).toBe(300_000n)
+
+    const { serialized } = getQBTCSignedTransaction({
+      keysignPayload: payload,
+      cosmosSpecific,
+      signatures: SIGNATURES(payload, cosmosSpecific),
+    })
+    expect(decodeFee(serialized)).toEqual({ denom: 'qbtc', amount: expectedFee.toString(), gasLimit: '300000' })
+  })
+
+  it.each([TransactionType.VOTE, TransactionType.IBC_TRANSFER])(
+    'keeps the previous fee for transaction type %s',
+    async transactionType => {
+      const fetchImpl = mockNode('0.0025qbtc')
+      const cosmosSpecific = await getQbtcChainSpecific({
+        keysignPayload: buildPayload(),
+        walletCore: {} as never,
+        transactionType,
+      })
+
+      expect(cosmosSpecific.gas).toBe(7500n)
+      expect(cosmosSpecific.gasLimit).toBeUndefined()
+      expect(fetchImpl).not.toHaveBeenCalledWith(expect.stringContaining('/node/v1beta1/config'), expect.anything())
+    }
+  )
 })
