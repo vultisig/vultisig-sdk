@@ -628,10 +628,10 @@ function classifyVaultError(err: VaultError): VsigError {
     case VaultErrorCode.InvalidAmount:
       return invalidAmountError(err)
     case VaultErrorCode.AddressDerivationFailed:
-      if (/mldsa/i.test(err.originalError?.message ?? '')) {
+      if (/ml-?dsa/i.test(err.originalError?.message ?? '')) {
         return new InvalidInputError(
           err.message,
-          'This vault has no ML-DSA key. On a fast vault, run "vultisig add-mldsa --email <email>" to add one.'
+          'This vault has no ML-DSA-65 key. On a fast vault, run "vultisig add-mldsa --email <email>" to add one.'
         )
       }
       return new UnknownError(err.message)

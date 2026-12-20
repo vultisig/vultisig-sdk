@@ -424,7 +424,7 @@ describe('classifyError with VaultError', () => {
     const derivation = new VaultError(
       VaultErrorCode.AddressDerivationFailed,
       'Failed to derive address for QBTC',
-      new Error('Vault has no MLDSA public key (required for QBTC address derivation)')
+      new Error('Vault has no ML-DSA-65 public key (required for QBTC address derivation)')
     )
     const wrapped = new VaultError(
       VaultErrorCode.BalanceFetchFailed,
@@ -439,7 +439,7 @@ describe('classifyError with VaultError', () => {
       code: 'INVALID_INPUT',
       exitCode: ExitCode.INVALID_INPUT,
       retryable: false,
-      hint: 'This vault has no ML-DSA key. On a fast vault, run "vultisig add-mldsa --email <email>" to add one.',
+      hint: 'This vault has no ML-DSA-65 key. On a fast vault, run "vultisig add-mldsa --email <email>" to add one.',
     })
   })
 

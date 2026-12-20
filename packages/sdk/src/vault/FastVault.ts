@@ -1,5 +1,4 @@
 import { fromBinary } from '@bufbuild/protobuf'
-import { Chain } from '@vultisig/core-chain/Chain'
 import { assertMldsa65PublicKeyHex, isMldsa65PublicKeyHex } from '@vultisig/core-mpc/mldsa/mldsaLevel'
 import { fromCommVault } from '@vultisig/core-mpc/types/utils/commVault'
 import { VaultSchema } from '@vultisig/core-mpc/types/vultisig/vault/v1/vault_pb'
@@ -9,7 +8,6 @@ import { decryptVaultBackupWithPassword } from '@vultisig/lib-utils/encryption/v
 import { fromBase64 } from '@vultisig/lib-utils/fromBase64'
 
 import type { SdkContext, VaultContext } from '../context/SdkContext'
-import { CacheScope } from '../services/CacheService'
 import { FastSigningService } from '../services/FastSigningService'
 import type {
   KeygenProgressUpdate,
@@ -315,22 +313,11 @@ export class FastVault extends VaultBase {
     this.coreVault.keyShareMldsa = result.keyshare
     ;(this.vaultData as { publicKeyMldsa?: string }).publicKeyMldsa = publicKeyMldsa
     ;(this.vaultData as { keyShareMldsa?: string }).keyShareMldsa = result.keyshare
+    await this.balanceService.onAccountChanged()
     ;(this.vaultData as { vultFileContent: string }).vultFileContent = await createVaultBackup(this.coreVault, password)
 
     await this.save()
-    await this.rederiveQbtcAddress()
     this.emit('postQuantumKeysAdded', { vaultId: this.id })
-  }
-
-  /**
-   * The QBTC address comes from the post-quantum key, so a cached address and
-   * balance from an earlier key are dropped and the address is derived again.
-   */
-  private async rederiveQbtcAddress(): Promise<void> {
-    const qbtcKey = Chain.QBTC.toLowerCase()
-    await this.cacheService.invalidateScoped(qbtcKey, CacheScope.ADDRESS)
-    await this.cacheService.invalidateByPrefix(`${CacheScope.BALANCE}:${qbtcKey}`)
-    await this.address(Chain.QBTC)
   }
 
   /**

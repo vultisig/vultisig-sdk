@@ -15,12 +15,13 @@ import { fromBase64 } from '@vultisig/lib-utils/fromBase64'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createSdkContext } from '../../../src/context/SdkContextBuilder'
+import { CacheScope, type CacheService } from '../../../src/services/CacheService'
 import { FastSigningService } from '../../../src/services/FastSigningService'
 import { MemoryStorage } from '../../../src/storage/MemoryStorage'
 import type { VaultData } from '../../../src/types'
 import { createVaultBackup } from '../../../src/utils/export'
 import { FastVault } from '../../../src/vault/FastVault'
-import { VaultError } from '../../../src/vault/VaultError'
+import { VaultError, VaultErrorCode } from '../../../src/vault/VaultError'
 
 const password = 'vault-password'
 const mldsa44PublicKey = 'cd'.repeat(1312)
@@ -86,7 +87,7 @@ const makeFastVault = async ({ publicKeyMldsa, keyShareMldsa }: MakeFastVaultInp
     pushNotificationService: context.pushNotificationService,
   })
 
-  return { vault, serverManager: context.serverManager }
+  return { vault, serverManager: context.serverManager, storage }
 }
 
 const readBackup = (vault: FastVault): CoreVault => {
@@ -105,8 +106,8 @@ describe('FastVault.addPostQuantumKeys', () => {
       publicKeyMldsa: mldsa44PublicKey,
       keyShareMldsa: 'mldsa44-share',
     })
-    const legacyAddress = await vault.address(Chain.QBTC)
-    expect(legacyAddress).toBe(deriveQbtcAddress(mldsa44PublicKey))
+    await expect(vault.address(Chain.QBTC)).rejects.toMatchObject({ code: VaultErrorCode.AddressDerivationFailed })
+    expect(vault.getUnderivableChains([Chain.QBTC])).toEqual([Chain.QBTC])
 
     const keygen = vi
       .spyOn(serverManager, 'addPostQuantumKeysToFastVault')
@@ -127,12 +128,15 @@ describe('FastVault.addPostQuantumKeys', () => {
     expect(backup.legacyMldsa44).toEqual({ publicKey: mldsa44PublicKey, keyShare: 'mldsa44-share' })
   })
 
-  it('derives the QBTC address again from the new key', async () => {
-    const { vault, serverManager } = await makeFastVault({
+  it('derives the QBTC address from the new key and discards stale balances after upgrading', async () => {
+    const { vault, serverManager, storage } = await makeFastVault({
       publicKeyMldsa: mldsa44PublicKey,
       keyShareMldsa: 'mldsa44-share',
     })
-    const legacyAddress = await vault.address(Chain.QBTC)
+    const legacyAddress = deriveQbtcAddress(mldsa44PublicKey)
+    await storage.set(`cache:${vault.id}:address:qbtc`, legacyAddress)
+    const cache = (vault as unknown as { cacheService: CacheService }).cacheService
+    await cache.setScoped('qbtc:native', CacheScope.BALANCE, { amount: '100' })
     vi.spyOn(serverManager, 'addPostQuantumKeysToFastVault').mockResolvedValue({
       publicKey: mldsa65PublicKey,
       keyshare: 'mldsa65-share',
@@ -143,6 +147,8 @@ describe('FastVault.addPostQuantumKeys', () => {
     const address = await vault.address(Chain.QBTC)
     expect(address).toBe(deriveQbtcAddress(mldsa65PublicKey))
     expect(address).not.toBe(legacyAddress)
+    expect(vault.getUnderivableChains([Chain.QBTC])).toEqual([])
+    expect(cache.getScoped('qbtc:native', CacheScope.BALANCE)).toBeNull()
   })
 
   it('refuses a vault that already has an ML-DSA-65 key', async () => {
