@@ -79,7 +79,7 @@ describe('getUtxoSigningInputs — Zcash ZIP-317 conventional fee', () => {
     })
     const plan = shouldBePresent(signingInput?.plan, 'plan')
 
-    return BigInt(plan.fee.toString())
+    return BigInt(shouldBePresent(plan.fee, 'plan.fee').toString())
   }
 
   it("plans a plain send at the 1,000-zat rate, not WalletCore's hardcoded 10,000", async () => {
@@ -176,6 +176,6 @@ describe('getUtxoSigningInputs — Zcash ZIP-317 conventional fee', () => {
     const plan = shouldBePresent(signingInput?.plan, 'plan')
 
     expect(plan.utxos?.length ?? 0).toBe(0)
-    expect(BigInt(plan.fee.toString())).toBe(0n)
+    expect(BigInt(shouldBePresent(plan.fee, 'plan.fee').toString())).toBe(0n)
   })
 })

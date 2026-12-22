@@ -1,6 +1,6 @@
 {
   "name": "@vultisig/sdk",
-  "version": "11.1.0",
+  "version": "12.0.0",
   "description": "The self-custody MPC wallet SDK for AI agents. Bitcoin, Ethereum, Solana & 36+ chains via DKLS23 threshold signatures. TypeScript, multi-platform (Node, browser, React Native).",
   "type": "module",
   "main": "dist/index.node.cjs",
@@ -178,13 +178,13 @@
   "dependencies": {
     "7z-wasm": "^1.2.0",
     "@balancer-labs/balancer-maths": "^0.0.41",
-    "@bufbuild/protobuf": "^2.16.0",
+    "@bufbuild/protobuf": "^2.17.0",
     "@cosmjs/proto-signing": "^0.39.0",
     "@cosmjs/stargate": "^0.39.0",
     "@solana/web3.js": "^1.98.4",
     "@ton/core": "^0.63.1",
     "@ton/crypto": "^3.3.0",
-    "@trustwallet/wallet-core": "^4.7.3",
+    "@trustwallet/wallet-core": "^4.10.0",
     "@vultisig/lib-dkls": "workspace:*",
     "@vultisig/lib-mldsa": "workspace:*",
     "@vultisig/lib-schnorr": "workspace:*",
@@ -255,7 +255,7 @@
     "vite-plugin-node-polyfills": "^0.28.0",
     "vite-plugin-wasm": "^3.6.0",
     "vitest": "^4.1.8",
-    "ws": "^8.21.1",
+    "ws": "^8.23.1",
     "xrpl": "^5.3.0"
   },
   "peerDependencies": {

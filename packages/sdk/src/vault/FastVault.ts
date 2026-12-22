@@ -1,4 +1,5 @@
 import { fromBinary } from '@bufbuild/protobuf'
+import { assertMldsa65PublicKeyHex, isMldsa65PublicKeyHex } from '@vultisig/core-mpc/mldsa/mldsaLevel'
 import { fromCommVault } from '@vultisig/core-mpc/types/utils/commVault'
 import { VaultSchema } from '@vultisig/core-mpc/types/vultisig/vault/v1/vault_pb'
 import { vaultContainerFromString } from '@vultisig/core-mpc/vault/utils/vaultContainerFromString'
@@ -20,6 +21,7 @@ import type {
 import { normalizeToHex } from '../utils/bytes'
 import { createVaultBackup } from '../utils/export'
 import { canonicalizeVaultData } from './utils/canonicalizeVaultData'
+import { toSupportedChains } from './utils/toSupportedChains'
 import { VaultBase } from './VaultBase'
 import { VaultError, VaultErrorCode } from './VaultError'
 
@@ -264,14 +266,21 @@ export class FastVault extends VaultBase {
     if (parsedVault.keyShareMldsa) {
       this.coreVault.keyShareMldsa = parsedVault.keyShareMldsa
     }
+    if (parsedVault.legacyMldsa44) {
+      this.coreVault.legacyMldsa44 = parsedVault.legacyMldsa44
+    }
 
     // Emit unlocked event
     this.emit('unlocked', { vaultId: this.id })
   }
 
   /**
-   * Add ML-DSA-44 (post-quantum) keys via VultiServer (`POST /mldsa` + relay keygen).
+   * Add ML-DSA-65 (post-quantum) keys via VultiServer (`POST /mldsa` + relay keygen).
    * Requires the vault backup to exist on the server (after initial fast vault keygen).
+   *
+   * A vault that holds only a legacy ML-DSA-44 key may run it too: the new key
+   * replaces it for signing, the old key is kept in the backup, and the QBTC
+   * address is derived again from the new key.
    */
   async addPostQuantumKeys(options: {
     email: string
@@ -279,8 +288,8 @@ export class FastVault extends VaultBase {
     signal?: AbortSignal
     onProgress?: (update: KeygenProgressUpdate) => void
   }): Promise<void> {
-    if (this.coreVault.publicKeyMldsa || this.coreVault.keyShareMldsa) {
-      throw new VaultError(VaultErrorCode.InvalidConfig, 'Vault already has ML-DSA keys')
+    if (this.coreVault.publicKeyMldsa && isMldsa65PublicKeyHex(this.coreVault.publicKeyMldsa)) {
+      throw new VaultError(VaultErrorCode.InvalidConfig, 'Vault already has an ML-DSA-65 key')
     }
 
     await this.ensureKeySharesLoaded()
@@ -293,11 +302,18 @@ export class FastVault extends VaultBase {
       signal: options.signal,
       onProgress: options.onProgress,
     })
+    const publicKeyMldsa = assertMldsa65PublicKeyHex(result.publicKey, 'ML-DSA keygen result')
 
-    this.coreVault.publicKeyMldsa = result.publicKey
+    const { publicKeyMldsa: previousPublicKey, keyShareMldsa: previousKeyShare } = this.coreVault
+    if (previousPublicKey && previousKeyShare) {
+      this.coreVault.legacyMldsa44 = { publicKey: previousPublicKey, keyShare: previousKeyShare }
+    }
+
+    this.coreVault.publicKeyMldsa = publicKeyMldsa
     this.coreVault.keyShareMldsa = result.keyshare
-    ;(this.vaultData as { publicKeyMldsa?: string }).publicKeyMldsa = result.publicKey
+    ;(this.vaultData as { publicKeyMldsa?: string }).publicKeyMldsa = publicKeyMldsa
     ;(this.vaultData as { keyShareMldsa?: string }).keyShareMldsa = result.keyshare
+    await this.balanceService.onAccountChanged()
     ;(this.vaultData as { vultFileContent: string }).vultFileContent = await createVaultBackup(this.coreVault, password)
 
     await this.save()
@@ -501,7 +517,7 @@ export class FastVault extends VaultBase {
 
     // Override constructor defaults with stored preferences from VaultData
     if (vaultData.chains && vaultData.chains.length > 0) {
-      ;(vault as any)._userChains = vaultData.chains.map((c: string) => c as any)
+      ;(vault as any)._userChains = toSupportedChains(vaultData.chains)
     }
     if (vaultData.currency) {
       ;(vault as any)._currency = vaultData.currency

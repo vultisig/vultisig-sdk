@@ -13,11 +13,9 @@ export const getClaimWithProofDisabled = async (): Promise<boolean> => {
   const url = `${qbtcRestUrl}/qbtc/v1/params/ClaimWithProofDisabled`
 
   const { param } = await queryUrl<QbtcParamsResponse>(url)
-  const parsedValue = Number(param.value)
-
-  if (!Number.isFinite(parsedValue)) {
+  if (!/^-?\d+$/.test(param.value)) {
     throw new Error(`Invalid ClaimWithProofDisabled value: ${String(param.value)}`)
   }
 
-  return parsedValue > 0
+  return BigInt(param.value) !== 0n
 }

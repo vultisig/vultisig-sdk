@@ -1,5 +1,45 @@
 # @vultisig/core-chain
 
+## 7.0.0
+
+### Major Changes
+
+- [#2670](https://github.com/vultisig/vultisig-sdk/pull/2670) [`c9c46c4`](https://github.com/vultisig/vultisig-sdk/commit/c9c46c4b49f47acfe19db328c0ea46c71653b109) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Remove Blast chain support. Blast L2 has shut down: blast.io is now a fund-recovery page, L2BEAT archived the chain on 2026-11-10, `https://api.vultisig.com/blast/` returns 404 and `rpc.blast.io` no longer resolves, so balances, sends and swaps on Blast cannot work.
+
+  `Chain.Blast` / `EvmChain.Blast` are removed from the chain union, along with the Blast entries in the chain registry, EVM RPC and viem chain tables, fee, gas-limit and priority-fee tables, the OP-stack chain list, the Blast token list, Blockaid, price and Banxa mappings, LI.FI router pin, SwapKit tracker id, native-swap memo table, keysign chain-specific mapping, address derivation, Uniswap and Across tables, and token search.
+
+  Saved vaults that still list Blast now load without it. `SecureVault.fromStorage` and `FastVault.fromStorage` copied persisted chain names into the vault unchecked, so a chain the SDK no longer supports (Blast, and Kujira before it) came back and failed on first use. Both now drop chains outside the `Chain` union, the same way the other restore paths already did.
+
+  Consumers holding a persisted `Chain.Blast` value must drop it — the symbol no longer type-checks.
+
+### Patch Changes
+
+- [#2686](https://github.com/vultisig/vultisig-sdk/pull/2686) [`2fa47fa`](https://github.com/vultisig/vultisig-sdk/commit/2fa47fa777502b7bd976b40ee279a198853bdff2) Thanks [@realpaaao](https://github.com/realpaaao)! - Bump `@trustwallet/wallet-core` to `^4.10.0` (including native Sui SIP-58 support) and guard tightened nullable WalletCore return types with `shouldBePresent`.
+
+- [#2626](https://github.com/vultisig/vultisig-sdk/pull/2626) [`21b0462`](https://github.com/vultisig/vultisig-sdk/commit/21b04628f7bd5cfa6873888d76eec33d64a43068) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - fix(core-chain): use xrpscan's `/tx/` path for XRP transaction explorer links (was `/transaction/`, which xrpscan does not route)
+
+- [#2581](https://github.com/vultisig/vultisig-sdk/pull/2581) [`3843d3b`](https://github.com/vultisig/vultisig-sdk/commit/3843d3b15a209cde40c99ace9e805d2b0cb8b9aa) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - A Jupiter swap quote no longer counts the fee account's rent in its network fee when that account already exists. The quote used to add 2,039,280 lamports (~0.002 SOL) whenever a platform fee was charged, but the prepended create instruction is idempotent and pays rent only the first time a fee account is made for a given fee owner and output mint. `getJupiterSwapQuote` now reads the account while the `/swap` request is in flight and adds the rent only when the account is missing; if that read fails or gets no answer within 20 seconds, the rent stays in, so the estimate errs high. The transaction itself is unchanged.
+
+  The max amount for a native-SOL Jupiter swap (`getSwapQuote().maxSwapable`, `swap({ amount: 'max' })`) now also holds back one token account's rent on top of `networkFee`. The transaction funds a temporary wSOL account from the user and refunds it only at the end. Without that headroom, a max swap failed on-chain once the fee account's rent left the quote. The reserve is not shown as a fee.
+
+- [#2668](https://github.com/vultisig/vultisig-sdk/pull/2668) [`dd91766`](https://github.com/vultisig/vultisig-sdk/commit/dd91766c67920690230e689c96e4894110e53f34) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Polkadot USDT and USDC balances load again. `assetHubRpcUrl` pointed at the `/dot-ah/` proxy, which now returns 404, so every Asset Hub token balance read failed. Since the Asset Hub migration, the `/dot/` proxy serves Polkadot Asset Hub, where native DOT and the `pallet_assets` tokens both live, so `assetHubRpcUrl` now uses that same endpoint. This fixes `getPolkadotCoinBalance` for tokens and `sdk.balance.polkadot({ address, assetId })`.
+
+- [#2625](https://github.com/vultisig/vultisig-sdk/pull/2625) [`1e0920b`](https://github.com/vultisig/vultisig-sdk/commit/1e0920b265a2b5b85d37ac8d03ef710aa09caf56) Thanks [@neavra](https://github.com/neavra)! - Validate coin inputs at runtime in coin-taking entry points: send (`prepareSendTx` / `prepareSendTxFromKeys`), fee estimate (`estimateSendFee`) and swap coin resolution. Send and fee estimate require an `AccountCoin`; swap accepts an `AccountCoin` or a `SimpleCoinInput`. Unknown keys, missing or mistyped values (unknown chain, blank address/ticker, non-integer decimals, zero-address `id`) now throw an `InvalidConfig` error naming the key and listing the accepted keys. `contractAddress` is accepted as an alias for `id` (a conflicting `id` throws). Previously an unknown key was ignored, so a token contract under `contractAddress` silently prepared a native send.
+
+  Known metadata extras are ignored, and max-send and vault-free swap preparation are now validated too. Blank `id` and blank `contractAddress` are treated as absent (native).
+
+  Swap quote fingerprints also treat a blank `id` as native.
+
+- [#2699](https://github.com/vultisig/vultisig-sdk/pull/2699) [`6bdb6e1`](https://github.com/vultisig/vultisig-sdk/commit/6bdb6e1fbb114c29ea3555a686a8249eaf06e3ad) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Include declared Ed25519, Secp256k1, and Secp256r1 verification signatures in Solana message base fees. Use the runtime's small default compute allocation for Ed25519/Secp256k1 instructions and BPF loaders while preserving the current mainnet Vote allocation and explicit compute budgets.
+
+- [#2594](https://github.com/vultisig/vultisig-sdk/pull/2594) [`fec6a7e`](https://github.com/vultisig/vultisig-sdk/commit/fec6a7e38ea15bf107750d19bb73711e40e880ea) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Solana: a broadcast the node rejects in preflight now reports why. The node puts the reason (`BlockhashNotFound`, `AccountNotFound`, an instruction error) only in `data.err`, which `@solana/web3.js` drops, so every rejection read `Simulation failed. Message: Transaction simulation failed. Logs: []`. Sends now go through `sendSolanaTransaction`, which keeps it: the error reads `Transaction simulation failed: BlockhashNotFound`, with the program logs in `logs`. A stale blockhash therefore takes the resend path and ends in `SolanaBlockhashExpiredError` (`recovery: 'resign'`) instead of a generic rejection, and a duplicate send (`AlreadyProcessed`) is accepted as idempotent, in both `broadcastTx` and `broadcastRawTx`.
+
+- [#2515](https://github.com/vultisig/vultisig-sdk/pull/2515) [`8dbac4f`](https://github.com/vultisig/vultisig-sdk/commit/8dbac4fe3bf9abc011dcf8fe690e2772ebeb3ede) Thanks [@neavra](https://github.com/neavra)! - Below-minimum swap quotes now report the computed minimum input when THORChain can route the pair and the submitted amount is below that floor. The error identifies it as the THORChain route minimum on multi-provider pairs and exposes it in `SwapError.details`; the SDK raises these errors as `InvalidAmount` instead of `InvalidConfig`, and the CLI exits 4 (`INVALID_INPUT`) with `error.context.minimum` instead of 1.
+
+- [#2682](https://github.com/vultisig/vultisig-sdk/pull/2682) [`b927657`](https://github.com/vultisig/vultisig-sdk/commit/b927657a2f72610f73623e9f09853ae0d4c781f7) Thanks [@realpaaao](https://github.com/realpaaao)! - fix(swap/swapkit): a bare `noRoutesFound` is reported as "amount too small" only when one quote provider lists both tokens in its `/tokens` catalogue, not merely both chains. A token pair no provider routes (for example NEAR → BSC.CAKE) now reports "no route" instead of asking for a larger amount that would never route.
+
+- [#2667](https://github.com/vultisig/vultisig-sdk/pull/2667) [`e19d3b3`](https://github.com/vultisig/vultisig-sdk/commit/e19d3b38a57cd0df960df971d51a47d4b7075fc3) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - THORChain's fallback LCD for account lookups is now `https://thorchain.ibs.team/api`. The previous fallback, `thorchain-api.polkachu.com`, no longer resolves (NXDOMAIN), so when the primary LCD failed, `getCosmosAccountInfo` failed too instead of reading the sequence from a second host. The new host returns the same account data as the primary, and answers an account that has never been used with a 404 that is still recognized as "account not found", so a new address still gets sequence 0.
+
 ## 6.4.1
 
 ### Patch Changes

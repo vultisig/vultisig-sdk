@@ -78,7 +78,7 @@ describe('vault-level TON wallet selection', () => {
       failures: [
         {
           chain: Chain.QBTC,
-          error: 'Vault has no MLDSA public key (required for QBTC address derivation)',
+          error: 'Vault has no ML-DSA-65 public key (required for QBTC address derivation)',
         },
       ],
     })

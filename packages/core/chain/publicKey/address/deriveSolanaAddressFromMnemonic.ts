@@ -1,4 +1,5 @@
 import { WalletCore } from '@trustwallet/wallet-core'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 
 type DeriveSolanaAddressWithPhantomPathInput = {
   mnemonic: string
@@ -11,10 +12,10 @@ export const deriveSolanaAddressWithPhantomPath = ({
   mnemonic,
   walletCore,
 }: DeriveSolanaAddressWithPhantomPathInput): string => {
-  const hdWallet = walletCore.HDWallet.createWithMnemonic(mnemonic, '')
+  const hdWallet = shouldBePresent(walletCore.HDWallet.createWithMnemonic(mnemonic, ''), 'HDWallet')
 
   const coinType = walletCore.CoinType.solana
-  const privateKey = hdWallet.getKey(coinType, phantomSolanaPath)
+  const privateKey = shouldBePresent(hdWallet.getKey(coinType, phantomSolanaPath), 'Solana private key')
   const publicKey = privateKey.getPublicKeyEd25519()
   const address = walletCore.CoinTypeExt.deriveAddressFromPublicKey(coinType, publicKey)
 

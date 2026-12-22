@@ -11,8 +11,7 @@ import { waitForSetupMessage } from '../message/setup/get'
 import { uploadMpcSetupMessage } from '../message/setup/upload'
 import { sleep } from '@vultisig/lib-utils/sleep'
 import { initializeMldsaLib } from './initializeMldsa'
-
-const mldsaLevel = 44
+import { getMldsaLevelForPublicKey } from './mldsaLevel'
 
 export type MldsaKeysignResult = {
   msg: string
@@ -182,7 +181,12 @@ export class MldsaKeysign {
     let setupMessage: Uint8Array
 
     if (this.isInitiatingDevice) {
-      setupMessage = SignSession.setup(mldsaLevel, keyId, this.chainPath, messageHash, this.keysignCommittee)
+      const keySharePublicKey = keyShare.publicKey()
+      const keyShareLevel = getMldsaLevelForPublicKey(keySharePublicKey)
+      if (keyShareLevel === undefined) {
+        throw new Error(`Unsupported MLDSA keyshare public key size: ${keySharePublicKey.length} bytes`)
+      }
+      setupMessage = SignSession.setup(keyShareLevel, keyId, this.chainPath, messageHash, this.keysignCommittee)
 
       const encryptedSetupMsg = toMpcServerMessage(setupMessage, this.hexEncryptionKey)
       await uploadMpcSetupMessage({

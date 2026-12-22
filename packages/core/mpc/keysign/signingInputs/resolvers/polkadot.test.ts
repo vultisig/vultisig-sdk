@@ -7,6 +7,7 @@ import { getCoinType } from '@vultisig/core-chain/coin/coinType'
 import { PolkadotSpecificSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/blockchain_specific_pb'
 import { CoinSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/coin_pb'
 import { KeysignPayloadSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { compileTx } from '../../../tx/compile/compileTx'
@@ -102,6 +103,29 @@ describe('getPolkadotSigningInputs', () => {
     expect(callIndices?.moduleIndex).toBe(10)
   })
 
+  it.each([false, true])(
+    'refuses an Asset Hub token payload instead of signing it as DOT (allowDeath=%s)',
+    allowDeath => {
+      const keysignPayload = buildPayload({ allowDeath })
+      const coin = shouldBePresent(keysignPayload.coin)
+      Object.assign(coin, { ticker: 'USDT', decimals: 6, contractAddress: '1984', isNativeToken: false })
+      keysignPayload.toAmount = '1000000000'
+
+      expect(() => getPolkadotSigningInputs({ keysignPayload, walletCore })).toThrow(/Polkadot token sends/)
+    }
+  )
+
+  it.each([
+    { label: 'non-native with empty contractAddress', isNativeToken: false, contractAddress: '' },
+    { label: 'native flag set with non-empty contractAddress', isNativeToken: true, contractAddress: '1984' },
+  ])('refuses a wire payload that is $label', ({ isNativeToken, contractAddress }) => {
+    const keysignPayload = buildPayload()
+    const coin = shouldBePresent(keysignPayload.coin)
+    Object.assign(coin, { isNativeToken, contractAddress })
+
+    expect(() => getPolkadotSigningInputs({ keysignPayload, walletCore })).toThrow(/Polkadot token sends/)
+  })
+
   // #966 fund-safety: exercise the REAL isValidAddress (not the mocked resolver unit test) so a future
   // loosening of the production SS58 validator can't silently reintroduce a wrong-chain destination.
   it('rejects a wrong-network SS58 destination (Kusama prefix 2) via the production validator', async () => {
@@ -134,7 +158,7 @@ describe('getPolkadotSigningInputs', () => {
   })
 
   it('pins the compiled SCALE call indices for transfer_keep_alive', async () => {
-    const privateKey = walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY)
+    const privateKey = shouldBePresent(walletCore.PrivateKey.createWithData(EDDSA_PRIVATE_KEY))
     const publicKey = privateKey.getPublicKeyEd25519()
     const address = walletCore.AnyAddress.createWithPublicKey(
       publicKey,
@@ -154,7 +178,7 @@ describe('getPolkadotSigningInputs', () => {
       chain: Chain.Polkadot,
       txInputData,
     })
-    const rawSignature = privateKey.sign(hash, walletCore.Curve.ed25519)
+    const rawSignature = shouldBePresent(privateKey.sign(hash, walletCore.Curve.ed25519))
     const compiled = compileTx({
       publicKey,
       txInputData,

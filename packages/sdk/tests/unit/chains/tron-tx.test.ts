@@ -6,6 +6,7 @@
  *  - `buildTronSendTx` / `buildTrc20TransferTx` byte-level shape
  */
 import { initWasm, TW, type WalletCore } from '@trustwallet/wallet-core'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { Buffer } from 'buffer'
 import Long from 'long'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -663,11 +664,11 @@ describe('tron / WalletCore cross-check (fund-safety net)', () => {
   const TIMESTAMP = 1_700_000_000_000n
 
   function buildWalletCoreSignedOutput(memo: string) {
-    const senderPrivateKey = walletCore.PrivateKey.createWithData(SENDER_PRIVATE_KEY)
+    const senderPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(SENDER_PRIVATE_KEY))
     const senderPublicKey = senderPrivateKey.getPublicKeySecp256k1(false)
     const sender = walletCore.AnyAddress.createWithPublicKey(senderPublicKey, walletCore.CoinType.tron).description()
 
-    const recipientPrivateKey = walletCore.PrivateKey.createWithData(RECIPIENT_PRIVATE_KEY)
+    const recipientPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(RECIPIENT_PRIVATE_KEY))
     const recipientPublicKey = recipientPrivateKey.getPublicKeySecp256k1(false)
     const recipient = walletCore.AnyAddress.createWithPublicKey(
       recipientPublicKey,
@@ -709,17 +710,17 @@ describe('tron / WalletCore cross-check (fund-safety net)', () => {
   }
 
   function buildWalletCoreTrc20SignedOutput() {
-    const senderPrivateKey = walletCore.PrivateKey.createWithData(SENDER_PRIVATE_KEY)
+    const senderPrivateKey = shouldBePresent(walletCore.PrivateKey.createWithData(SENDER_PRIVATE_KEY))
     const sender = walletCore.AnyAddress.createWithPublicKey(
       senderPrivateKey.getPublicKeySecp256k1(false),
       walletCore.CoinType.tron
     ).description()
     const recipient = walletCore.AnyAddress.createWithPublicKey(
-      walletCore.PrivateKey.createWithData(RECIPIENT_PRIVATE_KEY).getPublicKeySecp256k1(false),
+      shouldBePresent(walletCore.PrivateKey.createWithData(RECIPIENT_PRIVATE_KEY)).getPublicKeySecp256k1(false),
       walletCore.CoinType.tron
     ).description()
     const tokenAddress = walletCore.AnyAddress.createWithPublicKey(
-      walletCore.PrivateKey.createWithData(TOKEN_PRIVATE_KEY).getPublicKeySecp256k1(false),
+      shouldBePresent(walletCore.PrivateKey.createWithData(TOKEN_PRIVATE_KEY)).getPublicKeySecp256k1(false),
       walletCore.CoinType.tron
     ).description()
 

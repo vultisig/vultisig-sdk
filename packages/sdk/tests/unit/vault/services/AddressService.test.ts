@@ -1,7 +1,7 @@
 import { Chain } from '@vultisig/core-chain/Chain'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CacheService } from '@/services/CacheService'
+import { CacheScope, CacheService } from '@/services/CacheService'
 import { MemoryStorage } from '@/storage/MemoryStorage'
 import { AddressService } from '@/vault/services/AddressService'
 import { VaultErrorCode } from '@/vault/VaultError'
@@ -11,6 +11,8 @@ const { mockDeriveAddress, mockDeriveQbtc, mockGetPublicKey } = vi.hoisted(() =>
   mockDeriveAddress: vi.fn(),
   mockDeriveQbtc: vi.fn(),
 }))
+
+const mldsa65PublicKey = 'ab'.repeat(1952)
 
 vi.mock('@vultisig/core-chain/publicKey/getPublicKey', () => ({
   getPublicKey: mockGetPublicKey,
@@ -59,26 +61,47 @@ describe('AddressService', () => {
   })
 
   it('getAddress uses deriveQbtcAddress when chain is QBTC', async () => {
-    const service = new AddressService({ ...baseVault, publicKeyMldsa: 'mldsa-pub' } as never, cache, wasmProvider)
+    const service = new AddressService({ ...baseVault, publicKeyMldsa: mldsa65PublicKey } as never, cache, wasmProvider)
 
     await expect(service.getAddress(Chain.QBTC)).resolves.toBe('qbtc1addr')
-    expect(mockDeriveQbtc).toHaveBeenCalledWith('mldsa-pub')
+    expect(mockDeriveQbtc).toHaveBeenCalledWith(mldsa65PublicKey)
     expect(mockGetPublicKey).not.toHaveBeenCalled()
+    expect(await storage.get('cache:vault-1:address:qbtc')).toBeNull()
   })
 
-  it('getAddress throws VaultError when QBTC vault lacks MLDSA key', async () => {
-    const service = new AddressService(baseVault as never, cache, wasmProvider)
+  it('ignores stale persisted and in-memory QBTC addresses', async () => {
+    const service = new AddressService({ ...baseVault, publicKeyMldsa: mldsa65PublicKey } as never, cache, wasmProvider)
+    await storage.set('cache:vault-1:address:qbtc', 'qbtc1legacy')
+    await expect(service.getAddress(Chain.QBTC)).resolves.toBe('qbtc1addr')
 
-    await expect(service.getAddress(Chain.QBTC)).rejects.toMatchObject({
-      code: VaultErrorCode.AddressDerivationFailed,
-    })
+    await cache.setScoped('qbtc', CacheScope.ADDRESS, 'qbtc1legacy')
+    await expect(service.getAddress(Chain.QBTC)).resolves.toBe('qbtc1addr')
+
+    expect(mockDeriveQbtc).toHaveBeenCalledTimes(2)
   })
 
-  it('getUnderivableChains reports QBTC only when the vault lacks an MLDSA key', () => {
-    const withoutMldsa = new AddressService(baseVault as never, cache, wasmProvider)
-    const withMldsa = new AddressService({ ...baseVault, publicKeyMldsa: 'mldsa-pub' } as never, cache, wasmProvider)
+  it.each([undefined, 'cd'.repeat(1312), 'ef'.repeat(2592), 'zz'.repeat(1952)])(
+    'rejects QBTC addresses without a valid ML-DSA-65 key (%#)',
+    async publicKeyMldsa => {
+      const service = new AddressService({ ...baseVault, publicKeyMldsa } as never, cache, wasmProvider)
+      await cache.setScoped('qbtc', CacheScope.ADDRESS, 'qbtc1legacy')
 
-    expect(withoutMldsa.getUnderivableChains([Chain.Ethereum, Chain.QBTC])).toEqual([Chain.QBTC])
+      await expect(service.getAddress(Chain.QBTC)).rejects.toMatchObject({
+        code: VaultErrorCode.AddressDerivationFailed,
+        originalError: { message: 'Vault has no ML-DSA-65 public key (required for QBTC address derivation)' },
+      })
+      expect(service.getUnderivableChains([Chain.Ethereum, Chain.QBTC])).toEqual([Chain.QBTC])
+      expect(mockDeriveQbtc).not.toHaveBeenCalled()
+    }
+  )
+
+  it('getUnderivableChains permits QBTC with an ML-DSA-65 key', () => {
+    const withMldsa = new AddressService(
+      { ...baseVault, publicKeyMldsa: mldsa65PublicKey } as never,
+      cache,
+      wasmProvider
+    )
+
     expect(withMldsa.getUnderivableChains([Chain.Ethereum, Chain.QBTC])).toEqual([])
   })
 
@@ -122,7 +145,7 @@ describe('AddressService', () => {
         {
           chain: Chain.QBTC,
           code: VaultErrorCode.AddressDerivationFailed,
-          error: 'Vault has no MLDSA public key (required for QBTC address derivation)',
+          error: 'Vault has no ML-DSA-65 public key (required for QBTC address derivation)',
         },
       ],
     })
@@ -135,7 +158,7 @@ describe('AddressService', () => {
     await expect(service.getAddresses([Chain.Ethereum, Chain.QBTC])).resolves.toEqual({ Ethereum: '0xderived' })
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledWith(
-      'Failed to derive address for QBTC: Vault has no MLDSA public key (required for QBTC address derivation)'
+      'Failed to derive address for QBTC: Vault has no ML-DSA-65 public key (required for QBTC address derivation)'
     )
     expect(warn.mock.calls.flat().some(value => value instanceof Error)).toBe(false)
   })

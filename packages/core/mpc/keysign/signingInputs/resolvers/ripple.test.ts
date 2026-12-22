@@ -16,6 +16,7 @@ import {
 } from '@vultisig/core-mpc/types/vultisig/keysign/v1/blockchain_specific_pb'
 import { CoinSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/coin_pb'
 import { KeysignPayloadSchema } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
+import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { decode, encodeForSigning } from 'ripple-binary-codec'
 
@@ -357,7 +358,7 @@ describe('getRippleSigningInputs -- issued-currency Payment build path', () => {
     })
 
     expect(input.opPayment?.currencyAmount?.value).toBe('1.5')
-    expect(input.opPayment?.destinationTag.toString()).toBe('12345')
+    expect(input.opPayment?.destinationTag?.toString()).toBe('12345')
   })
 
   it('preserves an independent memo and exact issued amount in raw JSON', async () => {
@@ -987,7 +988,7 @@ describe('getRippleSigningInputs interop vector', () => {
     })
     expect(input.account).toBe(vector.input.address)
     expect(input.opPayment?.destination).toBe(vector.input.toAddress)
-    expect(input.opPayment?.amount.toString()).toBe(vector.input.toAmount)
+    expect(input.opPayment?.amount?.toString()).toBe(vector.input.toAmount)
     expect(input.opPayment?.destinationTag?.toString()).toBe(vector.input.destinationTag)
     expect(input.sequence).toBe(Number(vector.input.sequence))
     expect(input.fee.toString()).toBe(vector.input.fee)
@@ -1015,7 +1016,7 @@ describe('getRippleSigningInputs interop vector', () => {
   })
 
   it.each([undefined, 'invoice 67890'])('signs and decodes an exact issued Payment (memo: %s)', async memo => {
-    const privateKey = interopWalletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1))
+    const privateKey = shouldBePresent(interopWalletCore.PrivateKey.createWithData(new Uint8Array(32).fill(1)))
     const publicKey = privateKey.getPublicKeySecp256k1(true)
     try {
       const payload = buildIssuedPaymentPayload({

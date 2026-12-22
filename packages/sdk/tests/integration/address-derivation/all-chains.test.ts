@@ -70,7 +70,6 @@ const CHAIN_VALIDATORS: Record<string, (address: string) => boolean> = {
   CronosChain: addr => /^0x[a-fA-F0-9]{40}$/.test(addr),
   Arbitrum: addr => /^0x[a-fA-F0-9]{40}$/.test(addr),
   Base: addr => /^0x[a-fA-F0-9]{40}$/.test(addr),
-  Blast: addr => /^0x[a-fA-F0-9]{40}$/.test(addr),
   Optimism: addr => /^0x[a-fA-F0-9]{40}$/.test(addr),
   Zksync: addr => /^0x[a-fA-F0-9]{40}$/.test(addr),
   Mantle: addr => /^0x[a-fA-F0-9]{40}$/.test(addr),
@@ -98,8 +97,11 @@ const CHAIN_VALIDATORS: Record<string, (address: string) => boolean> = {
   QBTC: addr => /^qbtc1[a-z0-9]{38,}$/.test(addr),
 }
 
-/** Deterministic hex pubkey for QBTC (ML-DSA); deriveQbtcAddress only hashes bytes — no chain signing. */
-const MOCK_MLDSA_PUBLIC_KEY_HEX = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+/**
+ * Deterministic ML-DSA-65 pubkey for QBTC: 1952 bytes of hex, the only size the
+ * vault derives a QBTC address from. deriveQbtcAddress only hashes bytes — no chain signing.
+ */
+const MOCK_MLDSA_PUBLIC_KEY_HEX = '0123456789abcdef'.repeat(244)
 
 /**
  * Fixed test-vault root keys shared by the mock vault below AND the golden-vector
@@ -443,7 +445,6 @@ describe('Integration: Multi-Chain Address Derivation', () => {
       Chain.Arbitrum,
       Chain.Optimism,
       Chain.Base,
-      Chain.Blast,
       Chain.Zksync,
       Chain.Mantle,
       Chain.CronosChain,
