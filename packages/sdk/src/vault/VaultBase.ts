@@ -388,6 +388,7 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
       chainKeyShares: parsedVault.chainKeyShares,
       publicKeyMldsa: parsedVault.publicKeyMldsa,
       keyShareMldsa: parsedVault.keyShareMldsa,
+      legacyMldsa44: parsedVault.legacyMldsa44,
     }
 
     // Determine vault type
@@ -417,7 +418,7 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
       chainPublicKeys: this.coreVault.chainPublicKeys,
       chainKeyShares: this.coreVault.chainKeyShares,
 
-      // ML-DSA-44 post-quantum keys
+      // ML-DSA post-quantum keys (ML-DSA-65 for new keys; older vaults may hold ML-DSA-44)
       publicKeyMldsa: this.coreVault.publicKeyMldsa,
       keyShareMldsa: this.coreVault.keyShareMldsa,
 
@@ -708,7 +709,10 @@ export abstract class VaultBase extends UniversalEventEmitter<VaultEvents> {
     return this.vaultData.hexChainCode
   }
 
-  /** ML-DSA-44 post-quantum public key (undefined if vault was created without MLDSA support). */
+  /**
+   * ML-DSA post-quantum public key (undefined if vault was created without MLDSA support).
+   * New keys are ML-DSA-65; vaults that added keys before that hold ML-DSA-44.
+   */
   get publicKeyMldsa(): string | undefined {
     return this.vaultData.publicKeyMldsa
   }

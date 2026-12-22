@@ -12,7 +12,7 @@ import { InvalidChainError, InvalidInputError } from '../../core'
 import { configureOutput, resetOutput } from '../../lib/output'
 import { executeAddresses, executeChains } from '../chains'
 
-const MLDSA_ERROR = 'Vault has no MLDSA public key (required for QBTC address derivation)'
+const MLDSA_ERROR = 'Vault has no ML-DSA-65 public key (required for QBTC address derivation)'
 
 function makeVaultAndCtx(initialChains: string[], hasMldsa = true, type: 'fast' | 'secure' = 'fast') {
   const chains = [...initialChains]

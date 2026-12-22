@@ -11,11 +11,11 @@ import { isValidRecipient } from '@vultisig/core-chain/utils/isValidRecipient'
 import type { FeeSettings } from '@vultisig/core-mpc/keysign/chainSpecific/FeeSettings'
 import { buildSendKeysignPayload } from '@vultisig/core-mpc/keysign/send/build'
 import type { KeysignPayload } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
-import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 
 import { getWalletCore } from '../../context/wasmRuntime'
 import { normalizeAccountCoin } from '../../utils/normalizeCoinInput'
 import { VaultError, VaultErrorCode } from '../../vault/VaultError'
+import { requireQbtcPublicKey } from './qbtcPublicKey'
 import type { VaultIdentity } from './types'
 
 export type PrepareSendTxFromKeysParams = {
@@ -148,9 +148,7 @@ export const prepareSendTxFromKeys = async (
         chainPublicKeys: identity.chainPublicKeys,
       })
 
-  const hexPublicKeyOverride = isQbtc
-    ? shouldBePresent(identity.publicKeyMldsa, 'Vault MLDSA public key required for QBTC send')
-    : undefined
+  const hexPublicKeyOverride = isQbtc ? requireQbtcPublicKey(identity.publicKeyMldsa, 'QBTC send') : undefined
 
   return buildSendKeysignPayload({
     coin: params.coin,

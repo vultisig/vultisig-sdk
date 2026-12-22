@@ -3,6 +3,7 @@ import { defaultTonWalletVersion, type TonWalletVersion } from '@vultisig/core-c
 import { deriveAddress } from '@vultisig/core-chain/publicKey/address/deriveAddress'
 import { deriveQbtcAddress } from '@vultisig/core-chain/publicKey/address/deriveQbtcAddress'
 import { getPublicKey } from '@vultisig/core-chain/publicKey/getPublicKey'
+import { isMldsa65PublicKeyHex } from '@vultisig/core-mpc/mldsa/mldsaLevel'
 import type { Vault as CoreVault } from '@vultisig/core-mpc/vault/Vault'
 
 import type { WasmProvider } from '../../context/SdkContext'
@@ -15,7 +16,7 @@ import { VaultError, VaultErrorCode } from '../VaultError'
  * AddressService
  *
  * Handles address derivation and caching for vault chains.
- * Uses CacheService with ADDRESS scope for automatic storage persistence.
+ * Uses CacheService with ADDRESS scope to persist WASM-derived addresses.
  */
 export type GetAddressOptions = {
   /** TON only: which wallet contract to derive. Defaults to V4R2. */
@@ -28,8 +29,10 @@ export type AddressesDetailedResult = {
 }
 
 const addressRequirements: Partial<Record<Chain, (vaultData: CoreVault) => string | undefined>> = {
-  [Chain.QBTC]: vaultData =>
-    vaultData.publicKeyMldsa ? undefined : 'Vault has no MLDSA public key (required for QBTC address derivation)',
+  [Chain.QBTC]: ({ publicKeyMldsa }) =>
+    publicKeyMldsa && isMldsa65PublicKeyHex(publicKeyMldsa)
+      ? undefined
+      : 'Vault has no ML-DSA-65 public key (required for QBTC address derivation)',
 }
 
 function innermostErrorMessage(error: unknown): string {
@@ -74,7 +77,7 @@ export class AddressService {
 
   /**
    * Get address for specified chain
-   * Uses CacheService with automatic persistent caching
+   * Uses persistent caching for WASM-derived addresses. QBTC is derived directly.
    *
    * For TON, `options.tonWalletVersion` names a contract for this one lookup —
    * the way a migration screen shows the other account — without changing the
@@ -97,8 +100,7 @@ export class AddressService {
       tonWalletVersion && tonWalletVersion !== defaultTonWalletVersion
         ? `${chain.toLowerCase()}:${tonWalletVersion}`
         : chain.toLowerCase()
-    return this.cacheService.getOrComputeScoped(cacheKey, CacheScope.ADDRESS, async () => {
-      // Derive address (expensive WASM operation)
+    const derive = async () => {
       try {
         if (chain === Chain.QBTC) {
           return deriveQbtcAddress(this.vaultData.publicKeyMldsa!)
@@ -127,7 +129,11 @@ export class AddressService {
           error as Error
         )
       }
-    })
+    }
+
+    // QBTC uses a single hash and its derivation changed with ML-DSA-65.
+    // Always use the current key and derivation instead of a persisted address.
+    return chain === Chain.QBTC ? derive() : this.cacheService.getOrComputeScoped(cacheKey, CacheScope.ADDRESS, derive)
   }
 
   /**

@@ -42,7 +42,7 @@ describe('PreferencesService chain address requirements', () => {
     await expect(service.addChain(Chain.QBTC)).rejects.toMatchObject({
       code: VaultErrorCode.AddressDerivationFailed,
       message: 'Failed to derive address for QBTC',
-      originalError: { message: 'Vault has no MLDSA public key (required for QBTC address derivation)' },
+      originalError: { message: 'Vault has no ML-DSA-65 public key (required for QBTC address derivation)' },
     })
     expect(chains).toEqual([Chain.Ethereum])
     expect(setUserChains).not.toHaveBeenCalled()
