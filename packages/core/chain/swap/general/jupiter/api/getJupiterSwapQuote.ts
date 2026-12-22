@@ -3,6 +3,7 @@ import { Chain } from '@vultisig/core-chain/Chain'
 import { assertSafeSolanaSwapTransactionBase64 } from '@vultisig/core-chain/chains/solana/assertSafeSolanaSwapInstructions'
 import { withSolanaRpcTimeout } from '@vultisig/core-chain/chains/solana/rpcTimeout'
 import { solanaConfig } from '@vultisig/core-chain/chains/solana/solanaConfig'
+import { getSolanaTokenAccountRent } from '@vultisig/core-chain/chains/solana/tokenAccountRent'
 import { AccountCoin } from '@vultisig/core-chain/coin/AccountCoin'
 import { GeneralSwapQuote } from '@vultisig/core-chain/swap/general/GeneralSwapQuote'
 import {
@@ -87,7 +88,7 @@ const getFeeAccountRent = async (feeAccount: string): Promise<bigint> => {
     false
   )
 
-  return exists ? 0n : BigInt(solanaConfig.ataRentLamports)
+  return exists ? 0n : getSolanaTokenAccountRent()
 }
 
 /**
