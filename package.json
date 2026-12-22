@@ -259,6 +259,9 @@
     "node-forge": "1.4.2",
     "bitcoinjs-lib": "7.0.5",
     "markdown-it": "14.3.3",
-    "vite@npm:^8.1.4": "8.1.7"
+    "vite@npm:^8.1.4": "8.1.7",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
+    "parse5-parser-stream": "^8.1.1"
   }
 }
