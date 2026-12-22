@@ -3,7 +3,7 @@ import { concatBytes, protoBytes, protoString, protoVarint } from '@vultisig/cor
 const pubKeyTypeURL = '/cosmos.crypto.mldsa65.PubKey'
 const defaultGasLimit = 300_000n
 
-export const qbtcChainID = 'qbtc'
+export const qbtcChainID = 'qbtc-1'
 
 export type QBTCTxComponents = {
   bodyBytes: Uint8Array

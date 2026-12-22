@@ -4,7 +4,7 @@
   "recipientAddress": "qbtc1receiver000000000000000000000000000000",
   "_pubKeyNote": "MLDSA public key placeholder (0xaa * 32). The MLDSA PubKey proto is { key: bytes } at field 1 - identical wire shape to secp256k1 PubKey - only the Any typeUrl (/cosmos.crypto.mldsa65.PubKey) differs, which is exactly what the two encoders must agree on. AuthInfo uses custom sign mode 1000.",
   "pubKeyHex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "chainId": "qbtc",
+  "chainId": "qbtc-1",
   "denom": "qbtc",
   "amount": "123456",
   "memo": "compileTx golden",
@@ -12,6 +12,6 @@
   "sequence": 3,
   "feeAmount": "2500",
   "gasLimit": 300000,
-  "expectedSignDocSha256Hex": "7655bd0d35dc1abbdd240142b252b97f92501a63e4ff839b3ac811fe04cc2ce3",
+  "expectedSignDocSha256Hex": "d28c2d04c2842a4232dab9d88be5c70b9fbf33a9130ef5ac1d849c4dd956ea0a",
   "expectedSerialized": "{\"tx_bytes\":\"Cp4BCokBChwvY29zbW9zLmJhbmsudjFiZXRhMS5Nc2dTZW5kEmkKKnFidGMxc2VuZGVyMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMBIrcWJ0YzFyZWNlaXZlcjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMBoOCgRxYnRjEgYxMjM0NTYSEGNvbXBpbGVUeCBnb2xkZW4SZApOCkMKHS9jb3Ntb3MuY3J5cHRvLm1sZHNhNjUuUHViS2V5EiIKIKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqEgUKAwjoBxgDEhIKDAoEcWJ0YxIEMjUwMBDgpxIaQFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=\",\"mode\":\"BROADCAST_MODE_SYNC\"}"
 }
