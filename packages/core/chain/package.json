@@ -1045,6 +1045,21 @@
       "import": "./dist/chains/sui/transactionResult.js",
       "default": "./dist/chains/sui/transactionResult.js"
     },
+    "./chains/sui/transactionReview/getTransferDetails": {
+      "types": "./dist/chains/sui/transactionReview/getTransferDetails.d.ts",
+      "import": "./dist/chains/sui/transactionReview/getTransferDetails.js",
+      "default": "./dist/chains/sui/transactionReview/getTransferDetails.js"
+    },
+    "./chains/sui/transactionReview/parser": {
+      "types": "./dist/chains/sui/transactionReview/parser.d.ts",
+      "import": "./dist/chains/sui/transactionReview/parser.js",
+      "default": "./dist/chains/sui/transactionReview/parser.js"
+    },
+    "./chains/sui/transactionReview/types": {
+      "types": "./dist/chains/sui/transactionReview/types.d.ts",
+      "import": "./dist/chains/sui/transactionReview/types.js",
+      "default": "./dist/chains/sui/transactionReview/types.js"
+    },
     "./chains/thorchain/ruji/services/fetchMergeableTokenBalances": {
       "types": "./dist/chains/thorchain/ruji/services/fetchMergeableTokenBalances.d.ts",
       "import": "./dist/chains/thorchain/ruji/services/fetchMergeableTokenBalances.js",

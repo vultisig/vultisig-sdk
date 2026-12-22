@@ -22,6 +22,7 @@ import { SwapFee } from '@vultisig/core-chain/swap/SwapFee'
 import { decodeBech32 } from '@vultisig/core-chain/utils/decodeBech32'
 import { getChainSpecific } from '@vultisig/core-mpc/keysign/chainSpecific'
 import { getBlockchainSpecificValue } from '@vultisig/core-mpc/keysign/chainSpecific/KeysignChainSpecific'
+import { assertSuiKeysignReview } from '@vultisig/core-mpc/keysign/suiReview'
 import { assertNearSendAffordable } from '@vultisig/core-mpc/keysign/refine/near'
 import { refineKeysignUtxo } from '@vultisig/core-mpc/keysign/refine/utxo'
 import { CommKeysignSwapPayload } from '@vultisig/core-mpc/keysign/swap/KeysignSwapPayload'
@@ -568,6 +569,8 @@ export const buildSwapKeysignPayload = async ({
       })
     },
   })
+
+  assertSuiKeysignReview(keysignPayload)
 
   keysignPayload.blockchainSpecific = await getChainSpecific({
     keysignPayload,
