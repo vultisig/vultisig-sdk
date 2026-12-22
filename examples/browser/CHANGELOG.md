@@ -1,5 +1,13 @@
 # @vultisig/example-browser
 
+## 0.1.194
+
+### Patch Changes
+
+- Updated dependencies [[`7ea0f4a`](https://github.com/vultisig/vultisig-sdk/commit/7ea0f4aa9d193b5fd7277d7e09b75c5fb6a3198a), [`d254fea`](https://github.com/vultisig/vultisig-sdk/commit/d254fea819447a919c29bdd394e1e0215f65654a), [`7ea0f4a`](https://github.com/vultisig/vultisig-sdk/commit/7ea0f4aa9d193b5fd7277d7e09b75c5fb6a3198a), [`e9c142e`](https://github.com/vultisig/vultisig-sdk/commit/e9c142ef25b6774f5705e73ff0936769f84b3367)]:
+  - @vultisig/sdk@13.0.0
+  - @vultisig/examples-shared@0.1.178
+
 ## 0.1.193
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # @vultisig/core-mpc
 
+## 7.0.0
+
+### Major Changes
+
+- [#2603](https://github.com/vultisig/vultisig-sdk/pull/2603) [`7ea0f4a`](https://github.com/vultisig/vultisig-sdk/commit/7ea0f4aa9d193b5fd7277d7e09b75c5fb6a3198a) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Generate new post-quantum keys with ML-DSA-65. Keysign uses the level of the vault's own key share, taken from its public key size, so vaults that already hold ML-DSA-44 keys keep signing at ML-DSA-44.
+
+  Backups store an ML-DSA-65 key in the `public_key_mldsa65` field from commondata#121, as iOS and Android do. A 1952-byte key is required there on import. A key in `public_key_mldsa44` is still read: an ML-DSA-44 key from an older backup, or an ML-DSA-65 key an older writer put there, which the next export moves to the new field. A vault that upgraded keeps its old ML-DSA-44 key in `public_key_mldsa44` and on `Vault.legacyMldsa44`; it is never used for signing.
+
+  A Fast Vault that holds only an ML-DSA-44 key can now run `addPostQuantumKeys` to generate an ML-DSA-65 key. Only a vault that already has an ML-DSA-65 key is refused. The keygen result must be a 1952-byte key, and the vault's QBTC address and balance are derived again from the new key.
+
+  Align QBTC public-key encoding and address derivation with ML-DSA-65, and use sign mode 1000 for SHA256(SignDoc) verification. QBTC accepts only ML-DSA-65 account keys, so vaults without an ML-DSA-65 key cannot derive a QBTC address or transact on the chain. QBTC addresses are always derived from the current key, avoiding stale addresses cached by earlier SDK releases.
+
+  The vault-free helpers `prepareSendTxFromKeys` and `getMaxSendAmountFromKeys`, and the vault's QBTC fee estimate, now reject a QBTC request whose ML-DSA key is not a 1952-byte ML-DSA-65 key, instead of building a transaction the chain would refuse.
+
+### Patch Changes
+
+- [#2603](https://github.com/vultisig/vultisig-sdk/pull/2603) [`7ea0f4a`](https://github.com/vultisig/vultisig-sdk/commit/7ea0f4aa9d193b5fd7277d7e09b75c5fb6a3198a) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Sign QBTC transactions for chain ID `qbtc-1`.
+
+- [#2669](https://github.com/vultisig/vultisig-sdk/pull/2669) [`e9c142e`](https://github.com/vultisig/vultisig-sdk/commit/e9c142ef25b6774f5705e73ff0936769f84b3367) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Solana fees for sends and swaps that create a token account now use the live rent instead of a hardcoded 2,039,280 lamports. Mainnet `getMinimumBalanceForRentExemption(165)` returns 1,488,440 since SIMD-0437, so those fees reserved 550,840 lamports (27%) more than needed. The new `getSolanaTokenAccountRent()` (`@vultisig/core-chain/chains/solana/tokenAccountRent`) reads the value through the Solana RPC and caches it for an hour. If the read fails it falls back to `solanaConfig.ataRentLamports`, which is an upper bound on the live value. It is used by `getSolanaFeeAmount` (SPL sends to a recipient without a token account), the Jupiter quote (fee account creation) and the LI.FI quote, including the React Native build (destination token account injection).
+
+- Updated dependencies [[`7ea0f4a`](https://github.com/vultisig/vultisig-sdk/commit/7ea0f4aa9d193b5fd7277d7e09b75c5fb6a3198a), [`d254fea`](https://github.com/vultisig/vultisig-sdk/commit/d254fea819447a919c29bdd394e1e0215f65654a), [`e9c142e`](https://github.com/vultisig/vultisig-sdk/commit/e9c142ef25b6774f5705e73ff0936769f84b3367)]:
+  - @vultisig/core-chain@8.0.0
+
 ## 6.0.0
 
 ### Major Changes
