@@ -16,7 +16,6 @@ import { getPreSigningHashes } from '@vultisig/core-mpc/tx/preSigningHashes'
 import { toKeysignLibType } from '@vultisig/core-mpc/types/utils/libType'
 import { KeysignPayload } from '@vultisig/core-mpc/types/vultisig/keysign/v1/keysign_message_pb'
 import { Vault as CoreVault } from '@vultisig/core-mpc/vault/Vault'
-import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 
 import type { WasmProvider } from '../../context/SdkContext'
 // Import prep helpers from per-file paths, not the `tools/prep` barrel: the
@@ -24,6 +23,7 @@ import type { WasmProvider } from '../../context/SdkContext'
 // modules at module-load time, which breaks vitest setups that mock chainFeeCoin.
 import { prepareContractCallTxFromKeys } from '../../tools/prep/contractCall'
 import { prepareSignAminoTxFromKeys, prepareSignDirectTxFromKeys } from '../../tools/prep/cosmos'
+import { requireQbtcPublicKey } from '../../tools/prep/qbtcPublicKey'
 import { prepareRawEvmTxFromKeys, type PrepareRawEvmTxFromKeysParams } from '../../tools/prep/rawEvm'
 import { prepareSendTxFromKeys } from '../../tools/prep/send'
 import { prepareThorchainMsgDepositTxFromKeys } from '../../tools/prep/thorchainMsgDeposit'
@@ -205,7 +205,7 @@ export class TransactionBuilder {
         localPartyId: this.vaultData.localPartyId,
         publicKey,
         hexPublicKeyOverride: isQbtc
-          ? shouldBePresent(this.vaultData.publicKeyMldsa, 'Vault MLDSA public key required for QBTC fee estimate')
+          ? requireQbtcPublicKey(this.vaultData.publicKeyMldsa, 'QBTC fee estimate')
           : undefined,
         walletCore,
         libType: toKeysignLibType(this.vaultData),

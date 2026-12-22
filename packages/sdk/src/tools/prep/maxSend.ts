@@ -18,6 +18,7 @@ import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { getWalletCore } from '../../context/wasmRuntime'
 import type { MaxSendAmount } from '../../types'
 import { normalizeAccountCoin } from '../../utils/normalizeCoinInput'
+import { requireQbtcPublicKey } from './qbtcPublicKey'
 import type { VaultIdentity } from './types'
 
 export type GetMaxSendAmountFromKeysParams = {
@@ -100,9 +101,7 @@ export const computeMaxSendFromBalance = async (
         chainPublicKeys: identity.chainPublicKeys,
       })
 
-  const hexPublicKeyOverride = isQbtc
-    ? shouldBePresent(identity.publicKeyMldsa, 'Vault MLDSA public key required for QBTC fee estimate')
-    : undefined
+  const hexPublicKeyOverride = isQbtc ? requireQbtcPublicKey(identity.publicKeyMldsa, 'QBTC fee estimate') : undefined
 
   const fee = await getSendFeeEstimate({
     coin: params.coin,
