@@ -5,6 +5,7 @@ import { queryUrl } from '@vultisig/lib-utils/query/queryUrl'
 import { getBlockchairBaseUrl } from './getBlockchairBaseUrl'
 
 type BlockchairAddressResponse = {
+  context?: { state?: number }
   data: {
     [address: string]: {
       address?: {

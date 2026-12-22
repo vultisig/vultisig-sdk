@@ -31,83 +31,107 @@ describe('SwapKitProviders', () => {
   })
 
   describe('isSwapKitPairSupported', () => {
-    it('returns true when a single non-excluded provider enables both chains', async () => {
+    const CAKE = '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82'
+    const bch = { chain: Chain.BitcoinCash }
+    const eth = { chain: Chain.Ethereum }
+
+    type ProviderTokens = { chainId: string; address: string | null }[] | 'unavailable'
+
+    // Answers /providers with `providers` and /tokens?provider=X with `tokens[X]`.
+    const stubSwapKit = (providers: unknown, tokens: Record<string, ProviderTokens> = {}) =>
       vi.stubGlobal(
         'fetch',
-        vi.fn(async () =>
-          response([
-            {
-              provider: 'NEAR',
-              enabledChainIds: ['bitcoincash', '1', 'solana'],
-            },
-            { provider: 'UNISWAP_V3', enabledChainIds: ['1', '42161'] },
-          ])
-        )
-      )
-
-      // BCH ('bitcoincash') -> ETH ('1') — NEAR enables both. This is the
-      // exact issue #3987 pair.
-      await expect(isSwapKitPairSupported({ from: Chain.BitcoinCash, to: Chain.Ethereum })).resolves.toBe(true)
-    })
-
-    it('returns false when the two chains are split across providers (no single provider has both)', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () =>
-          response([
-            { provider: 'GARDEN', enabledChainIds: ['bitcoincash'] },
-            { provider: 'UNISWAP_V3', enabledChainIds: ['1'] },
-          ])
-        )
-      )
-
-      await expect(isSwapKitPairSupported({ from: Chain.BitcoinCash, to: Chain.Ethereum })).resolves.toBe(false)
-    })
-
-    it('ignores excluded native providers when both chains are only enabled there', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () =>
-          response([
-            {
-              provider: 'MAYACHAIN_STREAMING',
-              enabledChainIds: ['zcash', '1'],
-            },
-            { provider: 'NEAR', enabledChainIds: ['1'] },
-          ])
-        )
-      )
-
-      // Zcash -> ETH only co-enabled on MAYACHAIN_STREAMING, which is filtered out.
-      await expect(isSwapKitPairSupported({ from: Chain.Zcash, to: Chain.Ethereum })).resolves.toBe(false)
-    })
-
-    it('ignores providers outside the quote allowlist when they are the only provider enabling both chains', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () =>
-          response([
-            { provider: 'UNLISTED_DEX', enabledChainIds: ['bitcoincash', '4663'] },
-            { provider: 'NEAR', enabledChainIds: ['bitcoincash'] },
-          ])
-        )
-      )
-
-      await expect(
-        isSwapKitPairSupported({
-          from: Chain.BitcoinCash,
-          to: Chain.Robinhood,
+        vi.fn(async (url: string) => {
+          if (url.endsWith('/providers')) {
+            return response(providers)
+          }
+          const list = tokens[new URL(url).searchParams.get('provider') ?? ''] ?? []
+          return list === 'unavailable'
+            ? response({}, false, 500)
+            : response({ tokens: list.map(token => ({ chain: 'X', ...token })) })
         })
+      )
+
+    it('returns true when a single non-excluded provider enables both chains and lists both tokens', async () => {
+      stubSwapKit(
+        [
+          { provider: 'NEAR', enabledChainIds: ['bitcoincash', '1', 'solana'] },
+          { provider: 'UNISWAP_V3', enabledChainIds: ['1', '42161'] },
+        ],
+        {
+          NEAR: [
+            { chainId: 'bitcoincash', address: null },
+            { chainId: '1', address: null },
+          ],
+        }
+      )
+
+      // BCH ('bitcoincash') -> ETH ('1') — NEAR enables and lists both. This is
+      // the exact issue #3987 pair.
+      await expect(isSwapKitPairSupported({ from: bch, to: eth })).resolves.toBe(true)
+    })
+
+    it('returns false when the provider enabling both chains does not list the buy token', async () => {
+      stubSwapKit(
+        [
+          { provider: 'NEAR', enabledChainIds: ['near', '56'] },
+          { provider: 'PANCAKESWAP', enabledChainIds: ['56'] },
+        ],
+        {
+          NEAR: [
+            { chainId: 'near', address: '' },
+            { chainId: '56', address: null },
+          ],
+          PANCAKESWAP: [{ chainId: '56', address: CAKE }],
+        }
+      )
+
+      // NEAR -> BSC.CAKE: no amount routes, so it must not read as "too small".
+      await expect(
+        isSwapKitPairSupported({ from: { chain: Chain.Near }, to: { chain: Chain.BSC, id: CAKE.toLowerCase() } })
       ).resolves.toBe(false)
     })
 
-    it('fails open (returns true) when the providers snapshot is empty', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => response([]))
-      )
+    it('fails open (returns true) when a candidate provider token list is unavailable', async () => {
+      stubSwapKit([{ provider: 'NEAR', enabledChainIds: ['near', '56'] }], { NEAR: 'unavailable' })
 
-      await expect(isSwapKitPairSupported({ from: Chain.BitcoinCash, to: Chain.Ethereum })).resolves.toBe(true)
+      await expect(
+        isSwapKitPairSupported({ from: { chain: Chain.Near }, to: { chain: Chain.BSC, id: CAKE } })
+      ).resolves.toBe(true)
+    })
+
+    it('returns false when the two chains are split across providers (no single provider has both)', async () => {
+      stubSwapKit([
+        { provider: 'GARDEN', enabledChainIds: ['bitcoincash'] },
+        { provider: 'UNISWAP_V3', enabledChainIds: ['1'] },
+      ])
+
+      await expect(isSwapKitPairSupported({ from: bch, to: eth })).resolves.toBe(false)
+    })
+
+    it('ignores excluded native providers when both chains are only enabled there', async () => {
+      stubSwapKit([
+        { provider: 'MAYACHAIN_STREAMING', enabledChainIds: ['zcash', '1'] },
+        { provider: 'NEAR', enabledChainIds: ['1'] },
+      ])
+
+      // Zcash -> ETH only co-enabled on MAYACHAIN_STREAMING, which is filtered out.
+      await expect(isSwapKitPairSupported({ from: { chain: Chain.Zcash }, to: eth })).resolves.toBe(false)
+    })
+
+    it('ignores providers outside the quote allowlist when they are the only provider enabling both chains', async () => {
+      stubSwapKit([
+        { provider: 'UNLISTED_DEX', enabledChainIds: ['bitcoincash', '4663'] },
+        { provider: 'NEAR', enabledChainIds: ['bitcoincash'] },
+      ])
+
+      await expect(isSwapKitPairSupported({ from: bch, to: { chain: Chain.Robinhood } })).resolves.toBe(false)
+    })
+
+    it('fails open (returns true) when the providers snapshot is empty', async () => {
+      stubSwapKit([])
+
+      await expect(isSwapKitPairSupported({ from: bch, to: eth })).resolves.toBe(true)
     })
 
     it('fails open (returns true) when the providers request fails', async () => {
@@ -116,7 +140,7 @@ describe('SwapKitProviders', () => {
         vi.fn(async () => response({}, false, 500))
       )
 
-      await expect(isSwapKitPairSupported({ from: Chain.Solana, to: Chain.Ethereum })).resolves.toBe(true)
+      await expect(isSwapKitPairSupported({ from: { chain: Chain.Solana }, to: eth })).resolves.toBe(true)
     })
   })
 

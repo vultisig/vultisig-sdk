@@ -103,6 +103,29 @@ describe('getPolkadotSigningInputs', () => {
     expect(callIndices?.moduleIndex).toBe(10)
   })
 
+  it.each([false, true])(
+    'refuses an Asset Hub token payload instead of signing it as DOT (allowDeath=%s)',
+    allowDeath => {
+      const keysignPayload = buildPayload({ allowDeath })
+      const coin = shouldBePresent(keysignPayload.coin)
+      Object.assign(coin, { ticker: 'USDT', decimals: 6, contractAddress: '1984', isNativeToken: false })
+      keysignPayload.toAmount = '1000000000'
+
+      expect(() => getPolkadotSigningInputs({ keysignPayload, walletCore })).toThrow(/Polkadot token sends/)
+    }
+  )
+
+  it.each([
+    { label: 'non-native with empty contractAddress', isNativeToken: false, contractAddress: '' },
+    { label: 'native flag set with non-empty contractAddress', isNativeToken: true, contractAddress: '1984' },
+  ])('refuses a wire payload that is $label', ({ isNativeToken, contractAddress }) => {
+    const keysignPayload = buildPayload()
+    const coin = shouldBePresent(keysignPayload.coin)
+    Object.assign(coin, { isNativeToken, contractAddress })
+
+    expect(() => getPolkadotSigningInputs({ keysignPayload, walletCore })).toThrow(/Polkadot token sends/)
+  })
+
   // #966 fund-safety: exercise the REAL isValidAddress (not the mocked resolver unit test) so a future
   // loosening of the production SS58 validator can't silently reintroduce a wrong-chain destination.
   it('rejects a wrong-network SS58 destination (Kusama prefix 2) via the production validator', async () => {
