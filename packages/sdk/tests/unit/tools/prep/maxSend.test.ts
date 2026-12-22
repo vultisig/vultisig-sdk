@@ -32,6 +32,10 @@ vi.mock('@vultisig/mpc-types', () => ({
 import { computeMaxSendFromBalance, getMaxSendAmountFromKeys } from '@/tools/prep/maxSend'
 import type { VaultIdentity } from '@/tools/prep/types'
 
+/** Hex ML-DSA public keys by FIPS 204 size: 1952 bytes for ML-DSA-65, 1312 for ML-DSA-44. */
+const mldsa65PublicKey = 'ab'.repeat(1952)
+const mldsa44PublicKey = 'ab'.repeat(1312)
+
 const baseIdentity: VaultIdentity = {
   ecdsaPublicKey: '02ecdsa-public-key',
   eddsaPublicKey: 'eddsa-public-key',
@@ -441,7 +445,7 @@ describe('getMaxSendAmountFromKeys', () => {
   it('passes publicKey: null and hexPublicKeyOverride for QBTC', async () => {
     const identity: VaultIdentity = {
       ...baseIdentity,
-      publicKeyMldsa: 'mldsa-pubkey-hex',
+      publicKeyMldsa: mldsa65PublicKey,
     }
     mockGetCoinBalance.mockResolvedValue(10_000n)
     mockGetSendFeeEstimate.mockResolvedValue(500n)
@@ -459,7 +463,28 @@ describe('getMaxSendAmountFromKeys', () => {
     expect(mockGetPublicKey).not.toHaveBeenCalled()
     const call = mockGetSendFeeEstimate.mock.calls[0][0]
     expect(call.publicKey).toBeNull()
-    expect(call.hexPublicKeyOverride).toBe('mldsa-pubkey-hex')
+    expect(call.hexPublicKeyOverride).toBe(mldsa65PublicKey)
+  })
+
+  it('rejects a QBTC fee estimate when the vault holds only an ML-DSA-44 key', async () => {
+    mockGetCoinBalance.mockResolvedValue(10_000n)
+
+    await expect(
+      getMaxSendAmountFromKeys(
+        { ...baseIdentity, publicKeyMldsa: mldsa44PublicKey },
+        {
+          coin: {
+            chain: Chain.QBTC,
+            address: 'qbtc-from',
+            decimals: 8,
+            ticker: 'QBTC',
+          } as any,
+          receiver: 'qbtc-to',
+        }
+      )
+    ).rejects.toThrow('expected a 1952-byte ML-DSA-65 public key in hex, got 1312 bytes')
+
+    expect(mockGetSendFeeEstimate).not.toHaveBeenCalled()
   })
 
   it('subtracts the in-kind uusd fee for a full-balance TerraClassic USTC send (does not overdraft)', async () => {

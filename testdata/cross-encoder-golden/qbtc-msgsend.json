@@ -2,7 +2,7 @@
   "_description": "Shared golden vector for a QBTC bank.MsgSend SignDoc. Read via a plain readFileSync (not an import) by packages/core/mpc/tx/compile/compileTx.golden.test.ts (the hand-rolled protobuf encoder in packages/core/mpc/chains/cosmos/qbtc/QBTCTx.ts + QBTCHelper.ts, which bypasses WalletCore because MLDSA keys are secp256k1-incompatible) AND packages/sdk/tests/unit/platforms/react-native/qbtc-golden-vectors.test.ts (an independent cosmjs-types re-encode). Both assert the SAME expectedSignDocSha256Hex, so the two encoders cannot silently diverge. This is the SINGLE source of truth - do not duplicate these values as literals in either test file.",
   "senderAddress": "qbtc1sender0000000000000000000000000000000",
   "recipientAddress": "qbtc1receiver000000000000000000000000000000",
-  "_pubKeyNote": "MLDSA public key placeholder (0xaa * 32). The MLDSA PubKey proto is { key: bytes } at field 1 - identical wire shape to secp256k1 PubKey - only the Any typeUrl (/cosmos.crypto.mldsa.PubKey) differs, which is exactly what the two encoders must agree on.",
+  "_pubKeyNote": "MLDSA public key placeholder (0xaa * 32). The MLDSA PubKey proto is { key: bytes } at field 1 - identical wire shape to secp256k1 PubKey - only the Any typeUrl (/cosmos.crypto.mldsa65.PubKey) differs, which is exactly what the two encoders must agree on. AuthInfo uses custom sign mode 1000.",
   "pubKeyHex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "chainId": "qbtc-1",
   "denom": "qbtc",
@@ -12,6 +12,6 @@
   "sequence": 3,
   "feeAmount": "2500",
   "gasLimit": 300000,
-  "expectedSignDocSha256Hex": "6ac90e91ca51892bd5b426096b115600a811e73c471c6101699494329ed4bf8c",
-  "expectedSerialized": "{\"tx_bytes\":\"Cp4BCokBChwvY29zbW9zLmJhbmsudjFiZXRhMS5Nc2dTZW5kEmkKKnFidGMxc2VuZGVyMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMBIrcWJ0YzFyZWNlaXZlcjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMBoOCgRxYnRjEgYxMjM0NTYSEGNvbXBpbGVUeCBnb2xkZW4SYQpLCkEKGy9jb3Ntb3MuY3J5cHRvLm1sZHNhLlB1YktleRIiCiCqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqhIECgIIARgDEhIKDAoEcWJ0YxIEMjUwMBDgpxIaQFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=\",\"mode\":\"BROADCAST_MODE_SYNC\"}"
+  "expectedSignDocSha256Hex": "d28c2d04c2842a4232dab9d88be5c70b9fbf33a9130ef5ac1d849c4dd956ea0a",
+  "expectedSerialized": "{\"tx_bytes\":\"Cp4BCokBChwvY29zbW9zLmJhbmsudjFiZXRhMS5Nc2dTZW5kEmkKKnFidGMxc2VuZGVyMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMBIrcWJ0YzFyZWNlaXZlcjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMBoOCgRxYnRjEgYxMjM0NTYSEGNvbXBpbGVUeCBnb2xkZW4SZApOCkMKHS9jb3Ntb3MuY3J5cHRvLm1sZHNhNjUuUHViS2V5EiIKIKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqEgUKAwjoBxgDEhIKDAoEcWJ0YxIEMjUwMBDgpxIaQFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU=\",\"mode\":\"BROADCAST_MODE_SYNC\"}"
 }

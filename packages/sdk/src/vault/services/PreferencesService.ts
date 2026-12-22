@@ -5,7 +5,7 @@ import { type CacheService } from '../../services/CacheService'
 import { VaultError, VaultErrorCode } from '../VaultError'
 
 const addressRequirementReasons: Partial<Record<Chain, string>> = {
-  [Chain.QBTC]: 'Vault has no MLDSA public key (required for QBTC address derivation)',
+  [Chain.QBTC]: 'Vault has no ML-DSA-65 public key (required for QBTC address derivation)',
 }
 
 /**

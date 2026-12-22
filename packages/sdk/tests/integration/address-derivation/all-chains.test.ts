@@ -97,8 +97,11 @@ const CHAIN_VALIDATORS: Record<string, (address: string) => boolean> = {
   QBTC: addr => /^qbtc1[a-z0-9]{38,}$/.test(addr),
 }
 
-/** Deterministic hex pubkey for QBTC (ML-DSA); deriveQbtcAddress only hashes bytes — no chain signing. */
-const MOCK_MLDSA_PUBLIC_KEY_HEX = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+/**
+ * Deterministic ML-DSA-65 pubkey for QBTC: 1952 bytes of hex, the only size the
+ * vault derives a QBTC address from. deriveQbtcAddress only hashes bytes — no chain signing.
+ */
+const MOCK_MLDSA_PUBLIC_KEY_HEX = '0123456789abcdef'.repeat(244)
 
 /**
  * Fixed test-vault root keys shared by the mock vault below AND the golden-vector

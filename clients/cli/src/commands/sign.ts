@@ -10,6 +10,7 @@ import qrcode from 'qrcode-terminal'
 
 import type { CommandContext } from '../core'
 import { ensureVaultUnlocked } from '../core'
+import { getMldsaLabel } from '../lib/mldsaLabel'
 import { createSpinner, info, isJsonOutput, isSilent, outputJson, printResult } from '../lib/output'
 
 /**
@@ -29,7 +30,7 @@ export type SignBytesResult = {
   signature: string // Base64-encoded signature
   recovery?: number
   format: string
-  mldsaSignature?: string // Hex-encoded ML-DSA-44 post-quantum signature
+  mldsaSignature?: string // Hex-encoded ML-DSA signature, at the level of the vault's key
 }
 
 /**
@@ -125,7 +126,7 @@ export async function signBytes(vault: VaultBase, params: SignBytesParams): Prom
       }
       printResult(`Format: ${result.format}`)
       if (result.mldsaSignature) {
-        printResult(`ML-DSA-44 Signature: ${result.mldsaSignature.substring(0, 40)}...`)
+        printResult(`${getMldsaLabel(vault.publicKeyMldsa)} Signature: ${result.mldsaSignature.substring(0, 40)}...`)
       }
     }
 

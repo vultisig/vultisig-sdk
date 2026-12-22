@@ -19,7 +19,7 @@ function mldsaHint(vault: HintVault): string {
 }
 
 function addressFailureHint(error: string, vault: HintVault): string | undefined {
-  return /mldsa/i.test(error) ? mldsaHint(vault) : undefined
+  return /ml-?dsa/i.test(error) ? mldsaHint(vault) : undefined
 }
 
 export type ChainsOptions = {

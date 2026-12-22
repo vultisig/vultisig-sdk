@@ -13,6 +13,7 @@ import { keysign } from '@vultisig/core-mpc/keysign'
 import type { KeysignSignature } from '@vultisig/core-mpc/keysign/KeysignSignature'
 import { MldsaKeygen } from '@vultisig/core-mpc/mldsa/mldsaKeygen'
 import { MldsaKeysign } from '@vultisig/core-mpc/mldsa/mldsaKeysign'
+import { assertMldsa65PublicKeyHex, isMldsa65PublicKeyHex } from '@vultisig/core-mpc/mldsa/mldsaLevel'
 import { Schnorr } from '@vultisig/core-mpc/schnorr/schnorrKeygen'
 import { joinMpcSession } from '@vultisig/core-mpc/session/joinMpcSession'
 import { startMpcSessionWithRetry } from '@vultisig/core-mpc/session/startMpcSession'
@@ -542,8 +543,8 @@ export class ServerManager {
     const log = options.onLog ?? (() => {})
     const progress = options.onProgress ?? (() => {})
 
-    if (vault.publicKeyMldsa || vault.keyShareMldsa) {
-      throw new Error('Vault already has ML-DSA keys')
+    if (vault.publicKeyMldsa && isMldsa65PublicKeyHex(vault.publicKeyMldsa)) {
+      throw new Error('Vault already has an ML-DSA-65 key')
     }
 
     const sessionId = randomUUID()
@@ -589,6 +590,7 @@ export class ServerManager {
     )
 
     const result = await mldsaKeygen.startKeygenWithRetry()
+    assertMldsa65PublicKeyHex(result.publicKey, 'ML-DSA keygen result')
     log('ML-DSA keygen completed successfully')
 
     await setKeygenComplete({
