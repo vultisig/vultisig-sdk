@@ -1,7 +1,6 @@
 import { bcs } from '@mysten/sui/bcs'
 import { fromBase64, toBase64 } from '@mysten/sui/utils'
 import { attempt } from '@vultisig/lib-utils/attempt'
-import { Buffer } from 'buffer'
 
 import { SuiArgument, SuiCommand, SuiPtbInput, SuiTxData } from './types'
 
@@ -204,7 +203,6 @@ const normalizeCommand = (command: ParsedCommand): SuiCommand => {
   }
 }
 
-// Browser Buffer shims reject plain Uint8Array in Buffer.prototype.equals.
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((byte, index) => byte === b[index])
 
@@ -219,11 +217,10 @@ export const parseSuiTx = (transactionBytesBase64: string): SuiTxData | null => 
     if (!transactionBytesBase64) {
       return null
     }
-    const bytes = Buffer.from(transactionBytesBase64, 'base64')
-    if (bytes.toString('base64') !== transactionBytesBase64) {
+    const rawBytes = fromBase64(transactionBytesBase64)
+    if (toBase64(rawBytes) !== transactionBytesBase64) {
       return null
     }
-    const rawBytes = new Uint8Array(bytes)
     const decoded = TransactionData.parse(rawBytes)
     if (!bytesEqual(rawBytes, TransactionData.serialize(decoded).toBytes())) {
       return null

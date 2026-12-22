@@ -93,6 +93,7 @@ describe('parseSuiTx', () => {
   })
 
   it('rejects non-canonical base64, trailing bytes, and truncated bytes', () => {
+    expect(parseSuiTx('!not-base64!')).toBeNull()
     expect(parseSuiTx(` ${suiSendBase64}`)).toBeNull()
     expect(parseSuiTx(suiSendBase64.replace(/=+$/, ''))).toBeNull()
     expect(parseSuiTx(Buffer.concat([bytesOf(suiSendBase64), Buffer.from([0])]).toString('base64'))).toBeNull()
