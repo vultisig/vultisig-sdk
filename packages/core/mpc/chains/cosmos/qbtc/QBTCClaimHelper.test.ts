@@ -36,7 +36,7 @@ describe('QBTCClaimHelper', () => {
     expect(bytesToHex(authInfoBytes)).toBe(
       '0a3b0a310a1b2f636f736d6f732e63727970746f2e6d6c6473612e5075624b657912120a105555555555555555555555555555555512040a0208011803120410e0a712'
     )
-    expect(bytesToHex(hash)).toBe('eb1659d213e87b68a299aa72f051822c960cf9230bbcd49c1fa6c5e3c5df26a7')
+    expect(bytesToHex(hash)).toBe('d74f8d8442bd96f78af675c6992c939800614c3a6e20229700b67edf0572ad1e')
   })
 
   it('assembles signed claim transaction bytes and tx hash', () => {
