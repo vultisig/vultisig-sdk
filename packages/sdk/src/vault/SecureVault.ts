@@ -325,11 +325,12 @@ export class SecureVault extends VaultBase {
     const container = vaultContainerFromString(this.vaultData.vultFileContent.trim())
 
     let vaultBase64: string
+    let password: string | undefined
 
     // Check encryption status at call site
     if (this.vaultData.isEncrypted) {
       // Get password and decrypt
-      const password = await this.resolvePassword()
+      password = await this.resolvePassword()
 
       const encryptedData = fromBase64(container.vault)
       let decryptedBuffer: Buffer
@@ -354,11 +355,7 @@ export class SecureVault extends VaultBase {
     const vaultProtobuf = fromBinary(VaultSchema, vaultBinary)
     const parsedVault = fromCommVault(vaultProtobuf)
 
-    // Update CoreVault with keyShares
-    this.coreVault.keyShares = parsedVault.keyShares
-    if (parsedVault.keyShareMldsa) {
-      this.coreVault.keyShareMldsa = parsedVault.keyShareMldsa
-    }
+    await this.loadKeySharesFrom(parsedVault, password)
 
     // Emit unlocked event (even for unencrypted vaults, keyShares are now loaded)
     this.emit('unlocked', { vaultId: this.id })
@@ -576,7 +573,9 @@ export class SecureVault extends VaultBase {
     vault.coreVault.libType = vaultData.libType
     vault.coreVault.createdAt = vaultData.createdAt
     vault.coreVault.publicKeyMldsa = vaultData.publicKeyMldsa ?? vault.coreVault.publicKeyMldsa
-    vault.coreVault.keyShareMldsa = vaultData.keyShareMldsa ?? vault.coreVault.keyShareMldsa
+    if (!vaultData.isEncrypted) {
+      vault.coreVault.keyShareMldsa = vaultData.keyShareMldsa ?? vault.coreVault.keyShareMldsa
+    }
 
     return vault
   }
