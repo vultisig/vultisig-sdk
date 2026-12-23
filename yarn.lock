@@ -7202,7 +7202,7 @@ __metadata:
     path-browserify: "npm:^1.0.1"
     process: "npm:^0.11.10"
     ripple-address-codec: "npm:^5.0.1"
-    ripple-binary-codec: "npm:^2.11.0"
+    ripple-binary-codec: "npm:^3.0.0"
     rollup: "npm:^4.62.0"
     rollup-plugin-copy: "npm:^3.5.0"
     rollup-plugin-dts: "npm:^6.4.1"
@@ -7337,6 +7337,17 @@ __metadata:
     eventemitter3: "npm:5.0.1"
     ws: "npm:^8.20.0"
   checksum: 10c0/02eb5d965bc3c44a4ebcae6e712640ce8c2a7ac0122da77bab5954614e0a352e35166947264cf11c182c2079a6e282b0bf4c576cb6ae169d885875a7edd5b723
+  languageName: node
+  linkType: hard
+
+"@xrplf/isomorphic@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "@xrplf/isomorphic@npm:2.0.0"
+  dependencies:
+    "@noble/hashes": "npm:^2.2.0"
+    eventemitter3: "npm:5.0.4"
+    ws: "npm:^8.22.0"
+  checksum: 10c0/513f2ba8b309b7f6db01d50a4bdde1ccfc85fb9abd6e21c8b2a007d4f19023f0a866f61ecada264d987da1a738e81203ee4a98a99d3f5c428436acc0abf0ecff
   languageName: node
   linkType: hard
 
@@ -8242,6 +8253,13 @@ __metadata:
   version: 10.0.2
   resolution: "bignumber.js@npm:10.0.2"
   checksum: 10c0/471a17d851d275e458156d090c028b8851c84389dc41db79b08dd584b4df1e4d24f70b1684705a5974aec6c59dc8511337007e01bd78d8ed8d93e1a541356a7f
+  languageName: node
+  linkType: hard
+
+"bignumber.js@npm:^11.1.4":
+  version: 11.1.5
+  resolution: "bignumber.js@npm:11.1.5"
+  checksum: 10c0/8e829402c6c190d92becb2495d62581c66f170deae99f43ae859e54cdc586d4375c752131d07f60fcc709b84c9ca4c362623c97f3703629e69792c7bb1def00c
   languageName: node
   linkType: hard
 
@@ -10942,7 +10960,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eventemitter3@npm:^5.0.1, eventemitter3@npm:^5.0.4":
+"eventemitter3@npm:5.0.4, eventemitter3@npm:^5.0.1, eventemitter3@npm:^5.0.4":
   version: 5.0.4
   resolution: "eventemitter3@npm:5.0.4"
   checksum: 10c0/575b8cac8d709e1473da46f8f15ef311b57ff7609445a7c71af5cd42598583eee6f098fa7a593e30f27e94b8865642baa0689e8fa97c016f742abdb3b1bf6d9a
@@ -17128,6 +17146,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"ripple-address-codec@npm:^6.0.0":
+  version: 6.0.0
+  resolution: "ripple-address-codec@npm:6.0.0"
+  dependencies:
+    "@scure/base": "npm:^2.0.0"
+    "@xrplf/isomorphic": "npm:^2.0.0"
+  checksum: 10c0/d307edc3c38735d4a75bebc0b4531abc95ac936645c90c03952795f951300c2b4a812d6bc232b8657853c60e6eb28e7201ff418438f90f4060eaa352f0a02956
+  languageName: node
+  linkType: hard
+
 "ripple-binary-codec@npm:^2.11.0":
   version: 2.11.0
   resolution: "ripple-binary-codec@npm:2.11.0"
@@ -17136,6 +17164,17 @@ __metadata:
     bignumber.js: "npm:^10.0.2"
     ripple-address-codec: "npm:^5.0.1"
   checksum: 10c0/166795b5d89b4416f12beb07868d0d48b23b67c22d94e42c5f14e12f5a0e18d6bff8ba63326377c5fbde1624d4a501eeddf1497d3ba924a9aef3e60bd906acc4
+  languageName: node
+  linkType: hard
+
+"ripple-binary-codec@npm:^3.0.0":
+  version: 3.0.0
+  resolution: "ripple-binary-codec@npm:3.0.0"
+  dependencies:
+    "@xrplf/isomorphic": "npm:^2.0.0"
+    bignumber.js: "npm:^11.1.4"
+    ripple-address-codec: "npm:^6.0.0"
+  checksum: 10c0/7f149c2c8a48d8cded908c32d2885386ae7ce8e33c620d5000f8512f6b65b40f2dd1c0cb89d7b196ca1846af30fc9b7be5734577863ddb855fcb7865c104cc4a
   languageName: node
   linkType: hard
 
@@ -20147,6 +20186,21 @@ __metadata:
     utf-8-validate:
       optional: true
   checksum: 10c0/1de9b70701c03cdb1b22abd17a1488dc6d22b4dc36a8c32b173d955356ea3634e78aea8ec734a78201dbb34f5a402d9603df32ef267bd477228cd54ae158e2f8
+  languageName: node
+  linkType: hard
+
+"ws@npm:^8.22.0":
+  version: 8.23.3
+  resolution: "ws@npm:8.23.3"
+  peerDependencies:
+    bufferutil: ^4.0.1
+    utf-8-validate: ">=5.0.2"
+  peerDependenciesMeta:
+    bufferutil:
+      optional: true
+    utf-8-validate:
+      optional: true
+  checksum: 10c0/ca3dae11b6a6d2f053b094c5bf3d5ecf870b6ffb871229a0e7222a52859e0e6fc67724e45c357ada3dc8a08bddcee85b38d7551be56df28516926adb4a6e1d75
   languageName: node
   linkType: hard
 
