@@ -9,6 +9,7 @@ import { shouldBePresent } from '@vultisig/lib-utils/assert/shouldBePresent'
 import { matchRecordUnion } from '@vultisig/lib-utils/matchRecordUnion'
 import { maxBigInt } from '@vultisig/lib-utils/math/maxBigInt'
 import { assertField } from '@vultisig/lib-utils/record/assertField'
+import { areLowerCaseEqual } from '@vultisig/lib-utils/string/areLowerCaseEqual'
 import { TW } from '@trustwallet/wallet-core'
 
 import { KeysignPayloadSchema } from '../../../../types/vultisig/keysign/v1/keysign_message_pb'
@@ -209,6 +210,10 @@ export const getEvmSigningInputs: SigningInputsResolver<'evm'> = async ({ keysig
           data: toEvmTxData(shouldBePresent(keysignPayload.memo)),
         }),
       }
+    }
+
+    if (coin.contractAddress && areLowerCaseEqual(keysignPayload.toAddress, coin.contractAddress)) {
+      throw new Error('Refusing ERC-20 transfer addressed to the token contract itself')
     }
 
     return {
