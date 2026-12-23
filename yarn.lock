@@ -6346,12 +6346,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/react@npm:^19.2.17":
-  version: 19.2.17
-  resolution: "@types/react@npm:19.2.17"
+"@types/react@npm:^19.3.4":
+  version: 19.3.4
+  resolution: "@types/react@npm:19.3.4"
   dependencies:
     csstype: "npm:^3.2.2"
-  checksum: 10c0/bc2c4af96b3e480604424de70d5ebda90c5f4b485df471858c0bc2d7d70364b606ec3c4d8579f94f01aa0c6c0591f56bcf14cba5689f5eea4b74250ccdc3a232
+  checksum: 10c0/e064123fbae0fc1440a97737f1a54f344aae2d324f53822845c55fb2f11b5adfd55a93125200c70febbd14ee3018baf308c9c417e3a2c7179cfe9aad47a8173c
   languageName: node
   linkType: hard
 
@@ -6964,7 +6964,7 @@ __metadata:
   dependencies:
     "@tailwindcss/postcss": "npm:^4.3.2"
     "@types/node": "npm:^26.1.1"
-    "@types/react": "npm:^19.2.17"
+    "@types/react": "npm:^19.3.4"
     "@types/react-dom": "npm:^19.3.0"
     "@vitejs/plugin-react": "npm:^6.0.3"
     "@vultisig/examples-shared": "workspace:*"
@@ -6977,7 +6977,7 @@ __metadata:
     postcss: "npm:^8.5.15"
     process: "npm:^0.11.10"
     qrcode.react: "npm:^4.2.0"
-    react: "npm:^19.2.7"
+    react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     stream-browserify: "npm:^3.0.0"
     tailwindcss: "npm:^4.3.2"
@@ -6995,7 +6995,7 @@ __metadata:
   dependencies:
     "@tailwindcss/postcss": "npm:^4.3.2"
     "@types/node": "npm:^26.1.1"
-    "@types/react": "npm:^19.2.17"
+    "@types/react": "npm:^19.3.4"
     "@types/react-dom": "npm:^19.3.0"
     "@vitejs/plugin-react": "npm:^6.0.3"
     "@vultisig/examples-shared": "workspace:*"
@@ -7006,7 +7006,7 @@ __metadata:
     electron-builder: "npm:^26.15.2"
     postcss: "npm:^8.5.15"
     qrcode.react: "npm:^4.2.0"
-    react: "npm:^19.2.7"
+    react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     tailwindcss: "npm:^4.3.2"
     typescript: "npm:^6.0.3"
@@ -7021,7 +7021,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@vultisig/examples-shared@workspace:examples/shared"
   dependencies:
-    "@types/react": "npm:^19.2.17"
+    "@types/react": "npm:^19.3.4"
     "@types/react-dom": "npm:^19.3.0"
     "@vultisig/sdk": "workspace:*"
     qrcode.react: "npm:^4.2.0"
@@ -16736,10 +16736,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react@npm:^19.2.7":
-  version: 19.2.7
-  resolution: "react@npm:19.2.7"
-  checksum: 10c0/0bd0e2f1bbd4ba97561c6597bf8a5fec05e6476fe61e165c1065598d16668efc6715205599c94d3ddd49d36cb0f21cbf1b9bcc18ee840b805ce222c3e8d558ac
+"react@npm:^19.3.1":
+  version: 19.3.1
+  resolution: "react@npm:19.3.1"
+  checksum: 10c0/f0ed036d1223562c09c8347858ca712733ea6e27a30db709ee9c3f3f176d3e9e767afce735d59956addf3d030102e256bba82dea635fc1bdb0e01107e98fef10
   languageName: node
   linkType: hard
 
@@ -19783,7 +19783,7 @@ __metadata:
     "@rollup/plugin-typescript": "npm:^12.3.0"
     "@secretlint/secretlint-rule-preset-recommend": "npm:^13.0.2"
     "@types/node": "npm:^26.1.1"
-    "@types/react": "npm:^19.2.17"
+    "@types/react": "npm:^19.3.4"
     "@types/react-dom": "npm:^19.3.0"
     "@types/uuid": "npm:^11.0.0"
     "@typescript-eslint/eslint-plugin": "npm:^8.71.0"
