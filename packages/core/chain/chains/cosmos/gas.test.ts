@@ -8,11 +8,15 @@ import {
   getCosmosSendFeeBaseUnits,
   getFeeAmountFromGasPrice,
   getMinGasPriceForDenom,
+  getQbtcSendFeeAmount,
   MAYA_SEND_FEE_BASE_UNITS,
+  QBTC_DEFAULT_MIN_GAS_PRICE,
+  QBTC_SEND_FEE_FALLBACK,
   TERRA_CLASSIC_STAKING_ULUNA_FEE_BASE_UNITS,
   TERRA_CLASSIC_ULUNA_BASE_GAS,
   TERRA_CLASSIC_UUSD_BASE_GAS,
 } from './gas'
+import { qbtcRestUrl } from './qbtc/tendermintRpcUrl'
 
 const jsonResponse = (body: unknown, status = 200) =>
   ({
@@ -64,6 +68,59 @@ describe('getMinGasPriceForDenom', () => {
   it('ignores blank or malformed config entries', () => {
     expect(getMinGasPriceForDenom('', 'uatom')).toBeUndefined()
     expect(getMinGasPriceForDenom('not-a-price,0.01uosmo', 'uatom')).toBeUndefined()
+  })
+})
+
+describe('getQbtcSendFeeAmount', () => {
+  it.each([
+    [300_000n, 750n],
+    [300_001n, 751n],
+  ])('prices %s gas at the configured minimum', async (gasLimit, expectedFee) => {
+    const fetchImpl = mockFetch({ minimum_gas_price: '0.002500000000000000qbtc' })
+
+    await expect(getQbtcSendFeeAmount(gasLimit, { fetchImpl })).resolves.toBe(expectedFee)
+    expect(fetchImpl).toHaveBeenCalledWith(`${qbtcRestUrl}/cosmos/base/node/v1beta1/config`, expect.any(Object))
+  })
+
+  it('uses the QBTC denomination and follows a higher live price', async () => {
+    const fetchImpl = mockFetch({ minimum_gas_price: '0.025uatom,0.03qbtc' })
+
+    await expect(getQbtcSendFeeAmount(300_000n, { fetchImpl })).resolves.toBe(9000n)
+  })
+
+  it.each([
+    [300_000n, 750n],
+    [300_001n, 751n],
+  ])('raises a live fee below the chain default to the floor for %s gas', async (gasLimit, expectedFee) => {
+    const fetchImpl = mockFetch({ minimum_gas_price: '0.0001qbtc' })
+
+    expect(getFeeAmountFromGasPrice(gasLimit, QBTC_DEFAULT_MIN_GAS_PRICE)).toBe(expectedFee)
+    await expect(getQbtcSendFeeAmount(gasLimit, { fetchImpl })).resolves.toBe(expectedFee)
+  })
+
+  it.each(['', 'invalid', '0.0025uatom', '0qbtc', '1000qbtc'])('falls back for unusable price %s', async price => {
+    const fetchImpl = mockFetch({ minimum_gas_price: price })
+
+    await expect(getQbtcSendFeeAmount(300_000n, { fetchImpl })).resolves.toBe(QBTC_SEND_FEE_FALLBACK)
+  })
+
+  it('falls back when the node config request fails', async () => {
+    await expect(getQbtcSendFeeAmount(300_000n, { fetchImpl: mockFetch({}, 503) })).resolves.toBe(
+      QBTC_SEND_FEE_FALLBACK
+    )
+  })
+
+  it('falls back when the node config request times out', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchImpl = vi.fn(() => new Promise<Response>(() => {}))
+      const fee = getQbtcSendFeeAmount(300_000n, { fetchImpl })
+
+      await vi.advanceTimersByTimeAsync(3000)
+      await expect(fee).resolves.toBe(QBTC_SEND_FEE_FALLBACK)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

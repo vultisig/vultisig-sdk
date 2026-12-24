@@ -5,11 +5,23 @@ import { cosmosFeeCoinDenom } from './cosmosFeeCoinDenom'
 import { getCosmosGasLimit, getCosmosStakingGasLimit } from './cosmosGasLimitRecord'
 import { getCosmosRpcUrl } from './getCosmosRpcUrl'
 import { getOsmosisDynamicFeeFloor } from './osmosisDynamicFee'
+import { qbtcRestUrl } from './qbtc/tendermintRpcUrl'
 
 export { getFeeAmountFromGasPrice } from './cosmosDecimal'
 
 /** Canonical signable send-fee floor for IBC-enabled Cosmos chains without a chain-specific override. */
 export const COSMOS_SEND_FEE_DEFAULT = 7500n
+
+/** QBTC's previous fixed send fee, retained when a live price is unavailable. */
+export const QBTC_SEND_FEE_FALLBACK = 7500n
+
+/**
+ * QBTC's chain default `minimum-gas-prices` (`0.0025qbtc` per gas), set in
+ * `qbtcd` and used by node tooling. `/cosmos/base/node/v1beta1/config` reports
+ * only the gateway node's own setting, so a live fee below this default is
+ * raised to the fee that default produces for the signed gas limit.
+ */
+export const QBTC_DEFAULT_MIN_GAS_PRICE = parseDecimal('0.0025')!
 
 /** Canonical fixed MayaChain native-send fee in CACAO base units. */
 export const MAYA_SEND_FEE_BASE_UNITS = 2000000000n
@@ -139,7 +151,7 @@ const getTimeoutController = (signal?: AbortSignal) => {
   }
 }
 
-const fetchMinGasPrice = async (chain: IbcEnabledCosmosChain, { fetchImpl = fetch, signal }: FetchOpts = {}) => {
+const fetchMinGasPrice = async (rpcUrl: string, { fetchImpl = fetch, signal }: FetchOpts = {}) => {
   const timeoutController = getTimeoutController(signal)
   const timeout = setTimeout(() => timeoutController.controller.abort(), minGasPriceFetchTimeoutMs)
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
@@ -156,12 +168,12 @@ const fetchMinGasPrice = async (chain: IbcEnabledCosmosChain, { fetchImpl = fetc
   try {
     return await Promise.race([
       (async () => {
-        const response = await fetchImpl(`${getCosmosRpcUrl(chain)}${minGasPriceConfigPath}`, {
+        const response = await fetchImpl(`${rpcUrl}${minGasPriceConfigPath}`, {
           signal: timeoutController.controller.signal,
         })
 
         if (!response.ok) {
-          throw new Error(`Cosmos ${chain} min gas config request failed: ${response.status}`)
+          throw new Error(`Cosmos min gas config request failed: ${response.status}`)
         }
 
         const data = (await response.json()) as CosmosNodeConfigResponse
@@ -180,7 +192,7 @@ const getGenericCosmosFeeAmount = async (coin: CoinKey<IbcEnabledCosmosChain>, o
   const floor = cosmosGasRecord[coin.chain]
 
   try {
-    const minimumGasPrice = await fetchMinGasPrice(coin.chain, opts)
+    const minimumGasPrice = await fetchMinGasPrice(getCosmosRpcUrl(coin.chain), opts)
     const gasPrice = getMinGasPriceForDenom(minimumGasPrice, cosmosFeeCoinDenom[coin.chain])
     if (!gasPrice) return floor
 
@@ -190,6 +202,24 @@ const getGenericCosmosFeeAmount = async (coin: CoinKey<IbcEnabledCosmosChain>, o
     return computedFee > floor ? computedFee : floor
   } catch {
     return floor
+  }
+}
+
+/** Prices a QBTC native send at the node's minimum gas price for the signed gas limit. */
+export const getQbtcSendFeeAmount = async (gasLimit: bigint, opts: FetchOpts = {}): Promise<bigint> => {
+  const floor = getFeeAmountFromGasPrice(gasLimit, QBTC_DEFAULT_MIN_GAS_PRICE)
+
+  try {
+    const minimumGasPrice = await fetchMinGasPrice(qbtcRestUrl, opts)
+    const gasPrice = getMinGasPriceForDenom(minimumGasPrice, 'qbtc')
+    if (!gasPrice) return QBTC_SEND_FEE_FALLBACK
+
+    const fee = getFeeAmountFromGasPrice(gasLimit, gasPrice)
+    if (fee <= 0n || fee > QBTC_SEND_FEE_FALLBACK * maxLiveFeeMultiplier) return QBTC_SEND_FEE_FALLBACK
+
+    return fee > floor ? fee : floor
+  } catch {
+    return QBTC_SEND_FEE_FALLBACK
   }
 }
 

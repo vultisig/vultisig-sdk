@@ -1,7 +1,7 @@
 import { concatBytes, protoBytes, protoString, protoVarint } from '@vultisig/core-chain/chains/cosmos/protoEncoding'
 
 const pubKeyTypeURL = '/cosmos.crypto.mldsa65.PubKey'
-const defaultGasLimit = 300_000n
+export const qbtcDefaultGasLimit = 300_000n
 
 export const qbtcChainID = 'qbtc-1'
 
@@ -35,7 +35,7 @@ export const buildQBTCAuthInfo = ({ pubKeyData, sequence, gasLimit, fee }: Build
   // through as-is, because `protoVarint(2, 0n)` elides the field entirely (proto3 default-elision),
   // which would omit gas_limit and sign an invalid zero-gas tx. Mirrors resolveCosmosGasLimit's
   // `relayedGasLimit && relayedGasLimit > 0n` guard so QBTC and standard cosmos treat 0/unset alike.
-  const effectiveGasLimit = gasLimit && gasLimit > 0n ? gasLimit : defaultGasLimit
+  const effectiveGasLimit = gasLimit && gasLimit > 0n ? gasLimit : qbtcDefaultGasLimit
   const feeBytes = concatBytes(feeCoin, protoVarint(2, effectiveGasLimit))
 
   return concatBytes(protoBytes(1, signerInfo), protoBytes(2, feeBytes))
