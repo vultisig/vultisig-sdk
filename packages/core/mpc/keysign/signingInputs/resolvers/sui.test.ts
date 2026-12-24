@@ -9,6 +9,8 @@ import { initWasm, TW, type WalletCore } from '@trustwallet/wallet-core'
 import type { PublicKey } from '@trustwallet/wallet-core/dist/src/wallet-core'
 import { beforeAll, describe, expect, it } from 'vitest'
 
+import { getSuiKeysignReview } from '../../suiReview'
+import { SwapKitSwapPayloadSchema } from '../../../types/vultisig/keysign/v1/swapkit_swap_payload_pb'
 import { getSuiChainSpecific } from '../../chainSpecific/resolvers/sui'
 import { SuiCoinSchema, SuiSpecificSchema } from '../../../types/vultisig/keysign/v1/blockchain_specific_pb'
 import { CoinSchema } from '../../../types/vultisig/keysign/v1/coin_pb'
@@ -24,10 +26,10 @@ const EDDSA_PRIVATE_KEY = new Uint8Array(32).fill(1)
 
 // A real BCS-serialized Sui `TransactionData` (base64), built offline with
 // `@mysten/sui` (split + transfer with explicit gas data). The signing path
-// must treat these bytes as opaque: hash them under the transaction intent and
-// sign, never reconstructing a Pay / PaySui input.
+// must hash these reviewed bytes under the transaction intent and sign them
+// unchanged. The sender and gas owner match the deterministic key above.
 const UNSIGNED_TX_MSG =
-  'AAACAAhkAAAAAAAAAAAgW4yMD3sdSyqcPk9QYXKDlKW2x9jp8KGyw9Tl9gcYKTACAgABAQAAAQEDAAAAAAEBAFuMjA97HUsqnD5PUGFyg5SltsfY6fChssPU5fYHGCkwARERERERERERERERERERERERERERERERERERERERERERAQAAAAAAAAAgBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwdbjIwPex1LKpw+T1BhcoOUpbbH2OnwobLD1OX2BxgpMOgDAAAAAAAAwMYtAAAAAAAA'
+  'AAACAAhkAAAAAAAAAAAgW4yMD3sdSyqcPk9QYXKDlKW2x9jp8KGyw9Tl9gcYKTACAgABAQAAAQEDAAAAAAEBACnfv2iKvOerQ7uOcMrhWK6WEZbnIUQPUVSC+LoWhDkPARERERERERERERERERERERERERERERERERERERERERERAQAAAAAAAAAgBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcp379oirznq0O7jnDK4ViulhGW5yFED1FUgvi6FoQ5D+gDAAAAAAAAwMYtAAAAAAAA'
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex')
 const SUI_TYPE = '0x2::sui::SUI'
@@ -84,6 +86,30 @@ describe('getSuiSigningInputs — signSui (pre-built PTB)', () => {
     // It must not synthesize a native-send input.
     expect(input.pay).toBeFalsy()
     expect(input.paySui).toBeFalsy()
+  })
+
+  it('reviews the literal transfer and rejects unreadable or inconsistent signed bytes', () => {
+    const keysignPayload = buildSignSuiPayload()
+    expect(getSuiKeysignReview(keysignPayload)).toMatchObject({
+      transactionBytes: UNSIGNED_TX_MSG,
+      data: { sender: signer, commands: [{ kind: 'SplitCoins' }, { kind: 'TransferObjects' }] },
+      requiresAcknowledgement: false,
+    })
+
+    const swap = create(SwapKitSwapPayloadSchema, {
+      txPayload: Buffer.from(UNSIGNED_TX_MSG, 'base64'),
+    })
+    keysignPayload.swapPayload = { case: 'swapkitSwapPayload', value: swap }
+    expect(getSuiKeysignReview(keysignPayload)).toMatchObject({ transactionBytes: UNSIGNED_TX_MSG })
+
+    swap.txPayload = new Uint8Array()
+    expect(() => getSuiSigningInputs({ keysignPayload, walletCore })).toThrow('Unable to review the Sui transaction')
+    keysignPayload.swapPayload = { case: undefined }
+    keysignPayload.signData = {
+      case: 'signSui',
+      value: create(SignSuiSchema, { unsignedTxMsg: 'invalid' }),
+    }
+    expect(() => getSuiSigningInputs({ keysignPayload, walletCore })).toThrow('Unable to review the Sui transaction')
   })
 
   it('hashes to the transaction-intent digest (parity with the legacy path)', async () => {

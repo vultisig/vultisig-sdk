@@ -467,7 +467,7 @@ describe('buildSwapKeysignPayload transfer routes', () => {
     buildSwapKeysignPayload({
       fromCoin: {
         chain: Chain.Sui,
-        address: '0xsuisource',
+        address: '0x5b8c8c0f7b1d4b2a9c3e4f5061728394a5b6c7d8e9f0a1b2c3d4e5f607182930',
         ticker: 'SUI',
         decimals: 9,
       },
