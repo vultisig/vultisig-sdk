@@ -1,11 +1,11 @@
-/**
- * Universal Router command byte mask. The high bit is the allow-revert flag.
- * The other 7 bits are the command identifier, so 0x40 is Across and must not
- * be read as command 0x00. The aggregate summary and the command review both
- * use this mask.
- * Source: https://github.com/Uniswap/universal-router/blob/main/contracts/libraries/Commands.sol
- */
+/** Seven-bit mask used by Universal Router 2.1 and later. */
 export const COMMAND_TYPE_MASK = 0x7f
+
+/** Six-bit mask used by Universal Router 2.0 and earlier. */
+export const LEGACY_COMMAND_TYPE_MASK = 0x3f
+
+/** Pass a mask only when the target router's implementation is known. */
+export type UniversalRouterCommandTypeMask = typeof COMMAND_TYPE_MASK | typeof LEGACY_COMMAND_TYPE_MASK
 
 /** High bit of a command byte. The router continues after that command reverts. */
 export const ALLOW_REVERT_FLAG = 0x80

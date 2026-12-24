@@ -25,8 +25,8 @@ export type UniversalRouterSwapIntent = {
 /**
  * Recipient written in a command the router rewrites before paying.
  * `address` is the lowercase encoded address when it is not one of those sentinels.
- * `unspecified` means the swap has no single full take for its output.
- * A portion take is a fee split, and full takes that name different recipients stay unspecified.
+ * `unspecified` means the swap has no single attributable output recipient.
+ * V4 output can be split across multiple takes, including portion takes.
  */
 export type UniversalRouterRecipient =
   | { kind: 'msgSender' }
@@ -52,12 +52,20 @@ export type UniversalRouterAllowance = { kind: 'literal'; value: bigint } | { ki
 
 export type UniversalRouterPayer = 'user' | 'router' | 'unspecified'
 
+/** Every V4 settle and take, with its position in the action list. */
+export type UniversalRouterV4Payment = { actionIndex: number; token: string } & (
+  | { kind: 'settle'; payer: 'user' | 'router'; amount: UniversalRouterAmount }
+  | { kind: 'settleAll'; payer: 'user'; amountMaximum: bigint }
+  | { kind: 'take'; recipient: UniversalRouterRecipient; amount: UniversalRouterAmount }
+  | { kind: 'takeAll'; recipient: UniversalRouterRecipient; amountMinimum: bigint }
+  | { kind: 'takePortion'; recipient: UniversalRouterRecipient; bips: bigint }
+)
+
 /**
  * One swap command. `amountIn` is the exact input or, for exact-out, the input
  * maximum. `amountOutMin` is the output floor or, for exact-out, the exact output.
  */
 export type UniversalRouterReviewedSwap = {
-  protocol: 'v2' | 'v3' | 'v4'
   fromToken: string
   toToken: string
   amountIn: UniversalRouterAmount
@@ -65,7 +73,14 @@ export type UniversalRouterReviewedSwap = {
   isExactOut: boolean
   recipient: UniversalRouterRecipient
   payer: UniversalRouterPayer
-}
+} & (
+  | { protocol: 'v2' | 'v3' }
+  | {
+      protocol: 'v4'
+      /** All payments, including unrelated currencies and fees, in execution order. */
+      v4Payments: UniversalRouterV4Payment[]
+    }
+)
 
 export type UniversalRouterPermit2Pull = {
   /** Encoded owner. The router requires this to be the caller and does not rewrite sentinels. */

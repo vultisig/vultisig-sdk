@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 import { decodeUniversalRouterExecute, decodeUniversalRouterReview } from './decode'
 import {
+  COMMAND_TYPE_MASK,
   CONTRACT_BALANCE_SENTINEL,
+  LEGACY_COMMAND_TYPE_MASK,
   NATIVE_TOKEN_ADDRESS,
   UNIVERSAL_ROUTER_ADDRESS_THIS,
   UNIVERSAL_ROUTER_MSG_SENDER,
@@ -475,7 +477,7 @@ describe('decodeUniversalRouterExecute', () => {
     expect(decodeUniversalRouterExecute(calldata)).toBeNull()
   })
 
-  it('does not treat command 0x40 as a V3 swap', () => {
+  it.each([0x40, 0xc0])('requires a verified mask for ambiguous command %s', command => {
     const input = encodeV3Input({
       recipient: RECIPIENT,
       amountIn: 40n,
@@ -483,8 +485,36 @@ describe('decodeUniversalRouterExecute', () => {
       path: encodeV3Path([USDC, DAI], [500]),
       payerIsUser: true,
     })
-    const calldata = buildExecuteCalldata(commandsFor(0x40), [input])
+    const calldata = buildExecuteCalldata(commandsFor(command), [input])
     expect(decodeUniversalRouterExecute(calldata)).toBeNull()
+    expect(decodeUniversalRouterExecute(calldata, COMMAND_TYPE_MASK)).toBeNull()
+    expect(decodeUniversalRouterExecute(calldata, LEGACY_COMMAND_TYPE_MASK)).toMatchObject({
+      fromToken: USDC.toLowerCase(),
+      toToken: DAI.toLowerCase(),
+      amountIn: 40n,
+      amountOutMin: 25n,
+    })
+    expect(decodeUniversalRouterReview(calldata, LEGACY_COMMAND_TYPE_MASK)).toMatchObject({
+      commands: [
+        {
+          opcode: URCommand.V3_SWAP_EXACT_IN,
+          allowRevert: (command & 0x80) !== 0,
+          action: { kind: 'swap', swap: { amountIn: { kind: 'literal', value: 40n } } },
+        },
+      ],
+    })
+    const mixed = buildExecuteCalldata(commandsFor(URCommand.V3_SWAP_EXACT_IN, command), [input, input])
+    expect(decodeUniversalRouterExecute(mixed)).toBeNull()
+    const subPlan = coder.encode(['bytes', 'bytes[]'], [commandsFor(command), [input]])
+    const nested = buildExecuteCalldata(commandsFor(URCommand.EXECUTE_SUB_PLAN), [subPlan])
+    expect(decodeUniversalRouterReview(nested)).toMatchObject({
+      commands: [{ action: { kind: 'subPlan', commands: [{ action: { kind: 'unrecognized' } }] } }],
+    })
+    expect(decodeUniversalRouterReview(nested, LEGACY_COMMAND_TYPE_MASK)).toMatchObject({
+      commands: [
+        { action: { kind: 'subPlan', commands: [{ opcode: URCommand.V3_SWAP_EXACT_IN, action: { kind: 'swap' } }] } },
+      ],
+    })
   })
 
   it('does not publish a resolved sentinel as the swap size', () => {
@@ -831,7 +861,7 @@ describe('decodeUniversalRouterReview', () => {
     })
   })
 
-  it('decodes an Across deposit instead of aliasing command 0x40 to a swap', () => {
+  it('decodes an Across deposit only when the extended command mask is verified', () => {
     const deposit = coder.encode(
       [
         'tuple(address depositor, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, address exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes message, bool useNative)',
@@ -855,7 +885,11 @@ describe('decodeUniversalRouterReview', () => {
       ]
     )
     const calldata = buildExecuteCalldata(commandsFor(URCommand.ACROSS_V4_DEPOSIT_V3), [deposit])
-    expect(decodeUniversalRouterReview(calldata)).toMatchObject({
+    expect(decodeUniversalRouterReview(calldata)).toEqual({
+      kind: 'decoded',
+      commands: [{ opcode: 0x40, allowRevert: false, action: { kind: 'unrecognized' } }],
+    })
+    expect(decodeUniversalRouterReview(calldata, COMMAND_TYPE_MASK)).toMatchObject({
       commands: [
         {
           opcode: 0x40,
@@ -985,24 +1019,132 @@ describe('decodeUniversalRouterReview', () => {
     })
   })
 
-  it('uses the full V4 take after a portion fee and ignores an unrelated settle', () => {
+  it.each([100n, 10_000n])('exposes a V4 portion of %s bips and every settle and take in order', bips => {
     const feeRecipient = '0x2222222222222222222222222222222222222222'
     const swap = encodeV4ExactInSingle(5n, 4n)
-    const unrelatedSettle = coder.encode(['address', 'uint256'], [USDC, 5n])
-    const inputSettle = coder.encode(['address', 'uint256', 'bool'], [DAI, 5n, true])
-    const portion = coder.encode(['address', 'address', 'uint256'], [USDC, feeRecipient, 100n])
-    const takeAll = coder.encode(['address', 'uint256'], [USDC, 1n])
+    const unrelatedSettle = coder.encode(['address', 'uint256', 'bool'], [WETH, 7n, true])
+    const inputSettle = coder.encode(['address', 'uint256', 'bool'], [DAI, 10n, true])
+    const unrelatedTake = coder.encode(['address', 'address', 'uint256'], [WETH, feeRecipient, 7n])
+    const excessTake = coder.encode(['address', 'address', 'uint256'], [DAI, feeRecipient, 5n])
+    const portion = coder.encode(['address', 'address', 'uint256'], [USDC, feeRecipient, bips])
+    const takeAll = coder.encode(['address', 'uint256'], [USDC, 0n])
     expect(
       reviewV4(
-        [V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SETTLE_ALL, V4Action.SETTLE, V4Action.TAKE_PORTION, V4Action.TAKE_ALL],
-        [swap, unrelatedSettle, inputSettle, portion, takeAll]
+        [
+          V4Action.SWAP_EXACT_IN_SINGLE,
+          V4Action.SETTLE,
+          V4Action.SETTLE,
+          V4Action.TAKE,
+          V4Action.TAKE,
+          V4Action.TAKE_PORTION,
+          V4Action.TAKE_ALL,
+        ],
+        [swap, unrelatedSettle, inputSettle, unrelatedTake, excessTake, portion, takeAll]
       )
     ).toMatchObject({
       commands: [
         {
           action: {
             kind: 'swap',
-            swap: { payer: 'user', recipient: { kind: 'msgSender' } },
+            swap: {
+              protocol: 'v4',
+              payer: 'user',
+              recipient: { kind: 'unspecified' },
+              v4Payments: [
+                { kind: 'settle', actionIndex: 1, token: WETH.toLowerCase(), payer: 'user', amount: literal(7n) },
+                { kind: 'settle', actionIndex: 2, token: DAI.toLowerCase(), payer: 'user', amount: literal(10n) },
+                {
+                  kind: 'take',
+                  actionIndex: 3,
+                  token: WETH.toLowerCase(),
+                  recipient: addressRecipient(feeRecipient),
+                  amount: literal(7n),
+                },
+                {
+                  kind: 'take',
+                  actionIndex: 4,
+                  token: DAI.toLowerCase(),
+                  recipient: addressRecipient(feeRecipient),
+                  amount: literal(5n),
+                },
+                {
+                  kind: 'takePortion',
+                  actionIndex: 5,
+                  token: USDC.toLowerCase(),
+                  recipient: addressRecipient(feeRecipient),
+                  bips,
+                },
+                {
+                  kind: 'takeAll',
+                  actionIndex: 6,
+                  token: USDC.toLowerCase(),
+                  recipient: { kind: 'msgSender' },
+                  amountMinimum: 0n,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    })
+  })
+
+  it('decodes V4 TAKE_ALL as a caller payment even with trailing words', () => {
+    const swap = encodeV4ExactInSingle(5n, 4n)
+    const settle = coder.encode(['address', 'uint256'], [DAI, 5n])
+    const minimum = BigInt(RECIPIENT)
+    const take = coder.encode(['address', 'uint256', 'uint256'], [USDC, minimum, 0n])
+    expect(
+      reviewV4([V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SETTLE_ALL, V4Action.TAKE_ALL], [swap, settle, take])
+    ).toMatchObject({
+      commands: [
+        {
+          action: {
+            kind: 'swap',
+            swap: {
+              recipient: { kind: 'msgSender' },
+              v4Payments: [
+                { kind: 'settleAll', actionIndex: 1, token: DAI.toLowerCase(), payer: 'user', amountMaximum: 5n },
+                {
+                  kind: 'takeAll',
+                  actionIndex: 2,
+                  token: USDC.toLowerCase(),
+                  recipient: { kind: 'msgSender' },
+                  amountMinimum: minimum,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    })
+  })
+
+  it('retains zero open deltas, contract balances, and literal amount bounds on V4 payments', () => {
+    const swap = encodeV4ExactInSingle(5n, 4n)
+    const settle = coder.encode(['address', 'uint256', 'bool'], [DAI, CONTRACT_BALANCE_SENTINEL, false])
+    const take = coder.encode(['address', 'address', 'uint256'], [USDC, UNIVERSAL_ROUTER_MSG_SENDER, 0n])
+    const takeLiteral = coder.encode(
+      ['address', 'address', 'uint256'],
+      [USDC, UNIVERSAL_ROUTER_MSG_SENDER, CONTRACT_BALANCE_SENTINEL]
+    )
+    expect(
+      reviewV4(
+        [V4Action.SWAP_EXACT_IN_SINGLE, V4Action.SETTLE, V4Action.TAKE, V4Action.TAKE],
+        [swap, settle, take, takeLiteral]
+      )
+    ).toMatchObject({
+      commands: [
+        {
+          action: {
+            kind: 'swap',
+            swap: {
+              v4Payments: [
+                { kind: 'settle', amount: { kind: 'contractBalance' } },
+                { kind: 'take', amount: { kind: 'openDelta' } },
+                { kind: 'take', amount: literal(CONTRACT_BALANCE_SENTINEL) },
+              ],
+            },
           },
         },
       ],

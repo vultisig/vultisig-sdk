@@ -4,10 +4,12 @@ import {
   ALLOW_REVERT_FLAG,
   COMMAND_TYPE_MASK,
   CONTRACT_BALANCE_SENTINEL,
+  LEGACY_COMMAND_TYPE_MASK,
   NATIVE_TOKEN_ADDRESS,
   PERMIT2_UNLIMITED_ALLOWANCE,
   UNIVERSAL_ROUTER_ADDRESS_THIS,
   UNIVERSAL_ROUTER_MSG_SENDER,
+  UniversalRouterCommandTypeMask,
   URCommand,
   USE_RESOLVED_AMOUNT_SENTINEL,
   V4Action,
@@ -23,6 +25,7 @@ import {
   UniversalRouterReviewCommand,
   UniversalRouterReviewedSwap,
   UniversalRouterSwapIntent,
+  UniversalRouterV4Payment,
 } from './types'
 
 /**
@@ -61,6 +64,12 @@ type SwapIntentDraft = UniversalRouterSwapIntent & {
 }
 
 const normalize = (addr: string): string => addr.toLowerCase()
+
+/** Bit 6 is ignored by legacy routers but is part of the opcode on newer routers. */
+const commandOpcode = (command: number, mask?: UniversalRouterCommandTypeMask): number | null => {
+  if (mask === LEGACY_COMMAND_TYPE_MASK || mask === COMMAND_TYPE_MASK) return command & mask
+  return command & 0x40 ? null : command & COMMAND_TYPE_MASK
+}
 
 const firstAddressInV3Path = (path: string): string => {
   const bytes = getBytes(path)
@@ -346,10 +355,16 @@ const applySwapCommand = (state: SwapCommandState, command: number, input: strin
   }
 }
 
-const collectSwapCommands = (commands: Uint8Array, inputs: string[]): SwapCommandState => {
+const collectSwapCommands = (
+  commands: Uint8Array,
+  inputs: string[],
+  mask?: UniversalRouterCommandTypeMask
+): SwapCommandState | null => {
   const state = createSwapCommandState()
   for (let i = 0; i < commands.length; i++) {
-    applySwapCommand(state, commands[i] & COMMAND_TYPE_MASK, inputs[i])
+    const opcode = commandOpcode(commands[i], mask)
+    if (opcode === null) return null
+    applySwapCommand(state, opcode, inputs[i])
   }
   return state
 }
@@ -432,9 +447,13 @@ const resolveUnwrappedNativeOutput = (intent: SwapIntentDraft, wrapEthAmount: bi
  * Returns `null` for calldata that is not a Universal Router execute call or
  * that contains no recognizable swap opcode. Unknown opcodes inside an
  * otherwise valid execute call are skipped rather than rejected — the router
- * frequently bundles Permit2/sweep/transfer commands around swaps.
+ * frequently bundles Permit2/sweep/transfer commands around swaps. Command
+ * bytes with bit 6 set require a verified target router mask.
  */
-export const decodeUniversalRouterExecute = (calldata: string): UniversalRouterSwapIntent | null => {
+export const decodeUniversalRouterExecute = (
+  calldata: string,
+  mask?: UniversalRouterCommandTypeMask
+): UniversalRouterSwapIntent | null => {
   if (!calldata || !calldata.startsWith('0x') || calldata.length < 10) {
     return null
   }
@@ -447,8 +466,8 @@ export const decodeUniversalRouterExecute = (calldata: string): UniversalRouterS
   const commands = getBytes(commandsHex)
   if (commands.length !== inputs.length) return null
 
-  const commandState = collectSwapCommands(commands, inputs)
-  if (!commandState.sawKnownCommand || commandState.swaps.length === 0) return null
+  const commandState = collectSwapCommands(commands, inputs, mask)
+  if (!commandState || !commandState.sawKnownCommand || commandState.swaps.length === 0) return null
 
   const intent = aggregateSwaps(commandState.swaps)
   if (hasResolvedSpecifiedLeg(commandState.swaps, commandState.wrapEthAmount, intent.amountIn)) return null
@@ -731,37 +750,51 @@ const decodeResolve = (input: string): UniversalRouterReviewAction => {
   return { kind: 'resolve', resolver: normalize(resolver) }
 }
 
-const decodeV4Payer = (action: number, payload: string): { token: string; payer: 'user' | 'router' } | null => {
-  if (action === V4Action.SETTLE_ALL) {
+const decodeV4Payment = (action: number, payload: string, actionIndex: number): UniversalRouterV4Payment | null => {
+  if (action === V4Action.SETTLE_ALL || action === V4Action.TAKE_ALL) {
     const decoded = readStatic(payload, ['address', 'uint256'])
     const token = addressWord(decoded, 0)
-    return token ? { token: normalize(token), payer: 'user' } : null
+    const amount = amountWord(decoded, 1)
+    if (!token || amount === null) return null
+    // Both ALL actions pay from/to msgSender. Extra calldata does not change the layout.
+    return action === V4Action.SETTLE_ALL
+      ? { kind: 'settleAll', actionIndex, token: normalize(token), payer: 'user', amountMaximum: amount }
+      : {
+          kind: 'takeAll',
+          actionIndex,
+          token: normalize(token),
+          recipient: { kind: 'msgSender' },
+          amountMinimum: amount,
+        }
   }
-  if (action !== V4Action.SETTLE) return null
-  const decoded = readStatic(payload, ['address', 'uint256', 'bool'])
-  const token = addressWord(decoded, 0)
-  if (!token || typeof word(decoded, 2) !== 'boolean') return null
-  return { token: normalize(token), payer: word(decoded, 2) ? 'user' : 'router' }
-}
-
-type V4Take = { token: string; recipient: UniversalRouterRecipient; portion: boolean }
-
-const decodeV4Take = (action: number, payload: string): V4Take | null => {
-  const portion = action === V4Action.TAKE_PORTION
-  const take = action === V4Action.TAKE || action === V4Action.TAKE_ALL || portion
-  if (!take) return null
-  // Current TAKE_ALL pays the caller and carries only currency plus a minimum.
-  // The older layout names the recipient in a third word.
-  if (action === V4Action.TAKE_ALL && getBytes(payload).length < 96) {
-    const decoded = readStatic(payload, ['address', 'uint256'])
+  if (action === V4Action.SETTLE) {
+    const decoded = readStatic(payload, ['address', 'uint256', 'bool'])
     const token = addressWord(decoded, 0)
-    return token ? { token: normalize(token), recipient: { kind: 'msgSender' }, portion } : null
+    const amount = amountWord(decoded, 1)
+    const payerIsUser = word(decoded, 2)
+    if (!token || amount === null || typeof payerIsUser !== 'boolean') return null
+    return {
+      kind: 'settle',
+      actionIndex,
+      token: normalize(token),
+      payer: payerIsUser ? 'user' : 'router',
+      amount: classifySpecifiedAmount(amount, 'v4'),
+    }
   }
+  if (action !== V4Action.TAKE && action !== V4Action.TAKE_PORTION) return null
   const decoded = readStatic(payload, ['address', 'address', 'uint256'])
   const token = addressWord(decoded, 0)
   const recipient = addressWord(decoded, 1)
-  if (!token || !recipient) return null
-  return { token: normalize(token), recipient: recipientOf(recipient), portion }
+  const amount = amountWord(decoded, 2)
+  if (!token || !recipient || amount === null) return null
+  const payment = { actionIndex, token: normalize(token), recipient: recipientOf(recipient) }
+  if (action === V4Action.TAKE_PORTION) return { ...payment, kind: 'takePortion', bips: amount }
+  // TAKE maps the open delta and resolved sentinels, but not the contract balance sentinel.
+  return {
+    ...payment,
+    kind: 'take',
+    amount: amount === CONTRACT_BALANCE_SENTINEL ? literalAmount(amount) : classifySpecifiedAmount(amount, 'v4'),
+  }
 }
 
 const v4SwapAction = (action: number): ((params: string) => SwapEntry | null) | null => {
@@ -772,14 +805,11 @@ const v4SwapAction = (action: number): ((params: string) => SwapEntry | null) | 
   return null
 }
 
-type V4Payer = { token: string; payer: 'user' | 'router' }
+type V4Plan = { swap: SwapEntry; payments: UniversalRouterV4Payment[] }
 
-type V4Plan = { swap: SwapEntry; payers: V4Payer[]; takes: V4Take[] }
-
-/** One swap, and every action decoded. A second swap or an unread action hides the plan. */
+/** One swap, and every action decoded. A second swap or an unread action makes the plan incomplete. */
 const readV4Plan = (actionBytes: Uint8Array, params: readonly string[]): V4Plan | null => {
-  const payers: V4Payer[] = []
-  const takes: V4Take[] = []
+  const payments: UniversalRouterV4Payment[] = []
   let swap: SwapEntry | null = null
   for (let index = 0; index < actionBytes.length; index++) {
     const action = actionBytes[index]
@@ -791,17 +821,11 @@ const readV4Plan = (actionBytes: Uint8Array, params: readonly string[]): V4Plan 
       swap = entry
       continue
     }
-    if (action === V4Action.SETTLE || action === V4Action.SETTLE_ALL) {
-      const payer = decodeV4Payer(action, payload)
-      if (!payer) return null
-      payers.push(payer)
-      continue
-    }
-    const take = decodeV4Take(action, payload)
-    if (!take) return null
-    takes.push(take)
+    const payment = decodeV4Payment(action, payload, index)
+    if (!payment) return null
+    payments.push(payment)
   }
-  return swap ? { swap, payers, takes } : null
+  return swap ? { swap, payments } : null
 }
 
 const sameRecipient = (left: UniversalRouterRecipient, right: UniversalRouterRecipient): boolean => {
@@ -810,21 +834,30 @@ const sameRecipient = (left: UniversalRouterRecipient, right: UniversalRouterRec
 }
 
 /** A settle for another currency does not say who funds this swap. */
-const payerFor = (payers: V4Payer[], token: string): 'user' | 'router' | 'unspecified' => {
-  const matched = payers.filter(payer => payer.token === token)
+const payerFor = (payments: UniversalRouterV4Payment[], token: string): 'user' | 'router' | 'unspecified' => {
+  const matched = payments
+    .filter(payment => payment.kind === 'settle' || payment.kind === 'settleAll')
+    .filter(payment => payment.token === token)
   const first = matched[0]
-  if (!first || matched.some(payer => payer.payer !== first.payer)) return 'unspecified'
+  if (!first || matched.some(payment => payment.payer !== first.payer)) return 'unspecified'
   return first.payer
 }
 
-/** Portion takes are fee splits. Disagreeing full takes do not name one recipient. */
-const recipientFor = (takes: V4Take[], token: string): UniversalRouterRecipient => {
-  const fullTakes = takes.filter(take => !take.portion && take.token === token)
-  const first = fullTakes[0]
-  if (!first || fullTakes.some(take => !sameRecipient(take.recipient, first.recipient))) {
+/** Report a single output recipient only when all potentially nonzero takes agree. */
+const recipientFor = (payments: UniversalRouterV4Payment[], token: string): UniversalRouterRecipient => {
+  const takes = payments
+    .filter(payment => payment.kind === 'take' || payment.kind === 'takeAll' || payment.kind === 'takePortion')
+    .filter(payment => payment.token === token)
+  const fullTake = takes.find(take => take.kind !== 'takePortion')
+  if (
+    !fullTake ||
+    takes.some(
+      take => (take.kind !== 'takePortion' || take.bips !== 0n) && !sameRecipient(take.recipient, fullTake.recipient)
+    )
+  ) {
     return { kind: 'unspecified' }
   }
-  return first.recipient
+  return fullTake.recipient
 }
 
 const reviewedV4Swap = (plan: V4Plan): UniversalRouterReviewedSwap => ({
@@ -838,8 +871,9 @@ const reviewedV4Swap = (plan: V4Plan): UniversalRouterReviewedSwap => ({
     ? classifySpecifiedAmount(plan.swap.amountOutMin, 'v4')
     : literalAmount(plan.swap.amountOutMin),
   isExactOut: plan.swap.isExactOut,
-  recipient: recipientFor(plan.takes, plan.swap.toToken),
-  payer: payerFor(plan.payers, plan.swap.fromToken),
+  recipient: recipientFor(plan.payments, plan.swap.toToken),
+  payer: payerFor(plan.payments, plan.swap.fromToken),
+  v4Payments: plan.payments,
 })
 
 const decodeV4Review = (input: string): UniversalRouterReviewAction => {
@@ -856,25 +890,38 @@ const decodeV4Review = (input: string): UniversalRouterReviewAction => {
 const reviewCommands = (
   commands: Uint8Array,
   inputs: readonly string[],
-  depth: number
+  depth: number,
+  mask?: UniversalRouterCommandTypeMask
 ): UniversalRouterReviewCommand[] =>
-  Array.from(commands, (command, index) => ({
-    opcode: command & COMMAND_TYPE_MASK,
-    allowRevert: (command & ALLOW_REVERT_FLAG) !== 0,
-    action: safeDecode(() => decodeReviewAction(command & COMMAND_TYPE_MASK, inputs[index], depth)) ?? unrecognized,
-  }))
+  Array.from(commands, (command, index) => {
+    const opcode = commandOpcode(command, mask)
+    return {
+      opcode: opcode ?? command & COMMAND_TYPE_MASK,
+      allowRevert: (command & ALLOW_REVERT_FLAG) !== 0,
+      action:
+        opcode === null
+          ? unrecognized
+          : (safeDecode(() => decodeReviewAction(opcode, inputs[index], depth, mask)) ?? unrecognized),
+    }
+  })
 
-const decodeSubPlan = (input: string, depth: number): UniversalRouterReviewAction => {
+const decodeSubPlan = (
+  input: string,
+  depth: number,
+  mask?: UniversalRouterCommandTypeMask
+): UniversalRouterReviewAction => {
   if (depth >= MAX_REVIEW_DEPTH) return unrecognized
   const decoded = safeDecode(() => coder.decode(['bytes', 'bytes[]'], input))
   if (!decoded) return unrecognized
   const [commandsHex, nestedInputs] = decoded as unknown as [string, string[]]
   const commands = getBytes(commandsHex)
   if (commands.length !== nestedInputs.length) return unrecognized
-  return { kind: 'subPlan', commands: reviewCommands(commands, nestedInputs, depth + 1) }
+  return { kind: 'subPlan', commands: reviewCommands(commands, nestedInputs, depth + 1, mask) }
 }
 
-const reviewDecoders: Partial<Record<number, (input: string, depth: number) => UniversalRouterReviewAction>> = {
+const reviewDecoders: Partial<
+  Record<number, (input: string, depth: number, mask?: UniversalRouterCommandTypeMask) => UniversalRouterReviewAction>
+> = {
   [URCommand.V3_SWAP_EXACT_IN]: input => decodeClassicSwapReview(input, 'v3', false),
   [URCommand.V3_SWAP_EXACT_OUT]: input => decodeClassicSwapReview(input, 'v3', true),
   [URCommand.V2_SWAP_EXACT_IN]: input => decodeClassicSwapReview(input, 'v2', false),
@@ -896,15 +943,24 @@ const reviewDecoders: Partial<Record<number, (input: string, depth: number) => U
   [URCommand.ACROSS_V4_DEPOSIT_V3]: decodeAcrossDeposit,
 }
 
-const decodeReviewAction = (opcode: number, input: string, depth: number): UniversalRouterReviewAction =>
-  reviewDecoders[opcode]?.(input, depth) ?? unrecognized
+const decodeReviewAction = (
+  opcode: number,
+  input: string,
+  depth: number,
+  mask?: UniversalRouterCommandTypeMask
+): UniversalRouterReviewAction => reviewDecoders[opcode]?.(input, depth, mask) ?? unrecognized
 
 /**
  * Reads the commands submitted to Universal Router execute, in order.
  * Amount fields distinguish literal values from router-balance, resolved, and
  * open-delta sentinels. Commands this decoder cannot interpret stay visible.
+ * Omit the mask when the target implementation is unknown; bit 6 commands then
+ * remain unrecognized, including commands inside a sub-plan.
  */
-export const decodeUniversalRouterReview = (calldata: string): UniversalRouterReview | null => {
+export const decodeUniversalRouterReview = (
+  calldata: string,
+  mask?: UniversalRouterCommandTypeMask
+): UniversalRouterReview | null => {
   if (!calldata?.startsWith('0x') || calldata.length < 10) return null
   if (!executeSelectors.has(calldata.slice(0, 10).toLowerCase())) return null
 
@@ -918,5 +974,5 @@ export const decodeUniversalRouterReview = (calldata: string): UniversalRouterRe
   })
   if (!execute) return { kind: 'invalid' }
 
-  return { kind: 'decoded', commands: reviewCommands(execute.commands, execute.inputs, 0) }
+  return { kind: 'decoded', commands: reviewCommands(execute.commands, execute.inputs, 0, mask) }
 }
