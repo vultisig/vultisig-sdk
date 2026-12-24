@@ -15,6 +15,14 @@ export const COSMOS_SEND_FEE_DEFAULT = 7500n
 /** QBTC's previous fixed send fee, retained when a live price is unavailable. */
 export const QBTC_SEND_FEE_FALLBACK = 7500n
 
+/**
+ * QBTC's chain default `minimum-gas-prices` (`0.0025qbtc` per gas), set in
+ * `qbtcd` and used by node tooling. `/cosmos/base/node/v1beta1/config` reports
+ * only the gateway node's own setting, so a live fee below this default is
+ * raised to the fee that default produces for the signed gas limit.
+ */
+export const QBTC_DEFAULT_MIN_GAS_PRICE = parseDecimal('0.0025')!
+
 /** Canonical fixed MayaChain native-send fee in CACAO base units. */
 export const MAYA_SEND_FEE_BASE_UNITS = 2000000000n
 
@@ -199,6 +207,8 @@ const getGenericCosmosFeeAmount = async (coin: CoinKey<IbcEnabledCosmosChain>, o
 
 /** Prices a QBTC native send at the node's minimum gas price for the signed gas limit. */
 export const getQbtcSendFeeAmount = async (gasLimit: bigint, opts: FetchOpts = {}): Promise<bigint> => {
+  const floor = getFeeAmountFromGasPrice(gasLimit, QBTC_DEFAULT_MIN_GAS_PRICE)
+
   try {
     const minimumGasPrice = await fetchMinGasPrice(qbtcRestUrl, opts)
     const gasPrice = getMinGasPriceForDenom(minimumGasPrice, 'qbtc')
@@ -207,7 +217,7 @@ export const getQbtcSendFeeAmount = async (gasLimit: bigint, opts: FetchOpts = {
     const fee = getFeeAmountFromGasPrice(gasLimit, gasPrice)
     if (fee <= 0n || fee > QBTC_SEND_FEE_FALLBACK * maxLiveFeeMultiplier) return QBTC_SEND_FEE_FALLBACK
 
-    return fee
+    return fee > floor ? fee : floor
   } catch {
     return QBTC_SEND_FEE_FALLBACK
   }

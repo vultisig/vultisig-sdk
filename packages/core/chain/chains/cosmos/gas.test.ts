@@ -10,6 +10,7 @@ import {
   getMinGasPriceForDenom,
   getQbtcSendFeeAmount,
   MAYA_SEND_FEE_BASE_UNITS,
+  QBTC_DEFAULT_MIN_GAS_PRICE,
   QBTC_SEND_FEE_FALLBACK,
   TERRA_CLASSIC_STAKING_ULUNA_FEE_BASE_UNITS,
   TERRA_CLASSIC_ULUNA_BASE_GAS,
@@ -85,6 +86,16 @@ describe('getQbtcSendFeeAmount', () => {
     const fetchImpl = mockFetch({ minimum_gas_price: '0.025uatom,0.03qbtc' })
 
     await expect(getQbtcSendFeeAmount(300_000n, { fetchImpl })).resolves.toBe(9000n)
+  })
+
+  it.each([
+    [300_000n, 750n],
+    [300_001n, 751n],
+  ])('raises a live fee below the chain default to the floor for %s gas', async (gasLimit, expectedFee) => {
+    const fetchImpl = mockFetch({ minimum_gas_price: '0.0001qbtc' })
+
+    expect(getFeeAmountFromGasPrice(gasLimit, QBTC_DEFAULT_MIN_GAS_PRICE)).toBe(expectedFee)
+    await expect(getQbtcSendFeeAmount(gasLimit, { fetchImpl })).resolves.toBe(expectedFee)
   })
 
   it.each(['', 'invalid', '0.0025uatom', '0qbtc', '1000qbtc'])('falls back for unusable price %s', async price => {

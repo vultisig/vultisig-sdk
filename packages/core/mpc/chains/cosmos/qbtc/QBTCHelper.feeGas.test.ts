@@ -192,6 +192,7 @@ describe('QBTC native send fee pricing', () => {
 
   it.each([
     ['0.002500000000000000qbtc', 750n],
+    ['0.0001qbtc', 750n],
     ['', 7500n],
   ])('quotes and signs the same amount for gas price "%s"', async (minimumGasPrice, expectedFee) => {
     mockNode(minimumGasPrice)

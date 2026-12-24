@@ -4,4 +4,4 @@
 '@vultisig/sdk': patch
 ---
 
-Price native QBTC sends using the node's minimum gas price and the signed gas limit, with a fallback to the previous fee when the network price is unavailable.
+Price native QBTC sends using the node's minimum gas price and the signed gas limit, raising a fee below the chain default and falling back to the previous fee when the network price is unavailable.
