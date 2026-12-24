@@ -1,3 +1,16 @@
+import { UniversalRouterCommandTypeMask } from './opcodes'
+
+/** Decoding settings for a verified target router implementation. */
+export type UniversalRouterReviewOptions = {
+  commandTypeMask?: UniversalRouterCommandTypeMask
+  /**
+   * Through 2.2, batch recipients and amounts are forwarded unchanged. In 2.3,
+   * the router maps recipient sentinels and the resolved-amount sentinel.
+   * Leave unset if the implementation is unknown.
+   */
+  permit2BatchMapping?: 'literal' | 'mapped'
+}
+
 /**
  * Aggregate swap intent extracted from a Uniswap Universal Router
  * `execute(bytes commands, bytes[] inputs, ...)` calldata.

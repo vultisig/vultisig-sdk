@@ -24,6 +24,7 @@ import {
   UniversalRouterReviewAction,
   UniversalRouterReviewCommand,
   UniversalRouterReviewedSwap,
+  UniversalRouterReviewOptions,
   UniversalRouterSwapIntent,
   UniversalRouterV4Payment,
 } from './types'
@@ -648,18 +649,28 @@ const decodePayPortion = (input: string, fullPrecision: boolean): UniversalRoute
       }
 }
 
-const decodePermit2Batch = (input: string): UniversalRouterReviewAction => {
+const decodePermit2Batch = (input: string, options: UniversalRouterReviewOptions): UniversalRouterReviewAction => {
   const decoded = safeDecode(() =>
     coder.decode(['tuple(address from, address to, uint160 amount, address token)[]'], input)
   )
   const rows = decoded?.[0] as unknown as { from: string; to: string; amount: bigint; token: string }[] | undefined
   if (!Array.isArray(rows)) return unrecognized
-  const transfers: UniversalRouterPermit2Pull[] = rows.map(row => ({
-    from: normalize(row.from),
-    token: normalize(row.token),
-    recipient: recipientOf(row.to),
-    amount: classifySpecifiedAmount(row.amount, 'v2'),
-  }))
+
+  // The 7-bit mask was introduced before batch recipient/amount mapping. It
+  // cannot identify whether a batch word will be used literally or rewritten.
+  const mapping = options.commandTypeMask === LEGACY_COMMAND_TYPE_MASK ? 'literal' : options.permit2BatchMapping
+  const transfers: UniversalRouterPermit2Pull[] = []
+  for (const row of rows) {
+    const recipient = recipientOf(row.to)
+    const amount = classifySpecifiedAmount(row.amount, 'v2')
+    if (!mapping && (recipient.kind !== 'address' || amount.kind !== 'literal')) return unrecognized
+    transfers.push({
+      from: normalize(row.from),
+      token: normalize(row.token),
+      recipient: mapping === 'mapped' ? recipient : literalAddress(row.to),
+      amount: mapping === 'mapped' ? amount : literalAmount(row.amount),
+    })
+  }
   return { kind: 'permit2Batch', source: 'user', transfers }
 }
 
@@ -891,24 +902,24 @@ const reviewCommands = (
   commands: Uint8Array,
   inputs: readonly string[],
   depth: number,
-  mask?: UniversalRouterCommandTypeMask
+  options: UniversalRouterReviewOptions
 ): UniversalRouterReviewCommand[] =>
   Array.from(commands, (command, index) => {
-    const opcode = commandOpcode(command, mask)
+    const opcode = commandOpcode(command, options.commandTypeMask)
     return {
       opcode: opcode ?? command & COMMAND_TYPE_MASK,
       allowRevert: (command & ALLOW_REVERT_FLAG) !== 0,
       action:
         opcode === null
           ? unrecognized
-          : (safeDecode(() => decodeReviewAction(opcode, inputs[index], depth, mask)) ?? unrecognized),
+          : (safeDecode(() => decodeReviewAction(opcode, inputs[index], depth, options)) ?? unrecognized),
     }
   })
 
 const decodeSubPlan = (
   input: string,
   depth: number,
-  mask?: UniversalRouterCommandTypeMask
+  options: UniversalRouterReviewOptions
 ): UniversalRouterReviewAction => {
   if (depth >= MAX_REVIEW_DEPTH) return unrecognized
   const decoded = safeDecode(() => coder.decode(['bytes', 'bytes[]'], input))
@@ -916,11 +927,11 @@ const decodeSubPlan = (
   const [commandsHex, nestedInputs] = decoded as unknown as [string, string[]]
   const commands = getBytes(commandsHex)
   if (commands.length !== nestedInputs.length) return unrecognized
-  return { kind: 'subPlan', commands: reviewCommands(commands, nestedInputs, depth + 1, mask) }
+  return { kind: 'subPlan', commands: reviewCommands(commands, nestedInputs, depth + 1, options) }
 }
 
 const reviewDecoders: Partial<
-  Record<number, (input: string, depth: number, mask?: UniversalRouterCommandTypeMask) => UniversalRouterReviewAction>
+  Record<number, (input: string, depth: number, options: UniversalRouterReviewOptions) => UniversalRouterReviewAction>
 > = {
   [URCommand.V3_SWAP_EXACT_IN]: input => decodeClassicSwapReview(input, 'v3', false),
   [URCommand.V3_SWAP_EXACT_OUT]: input => decodeClassicSwapReview(input, 'v3', true),
@@ -935,7 +946,7 @@ const reviewDecoders: Partial<
   [URCommand.PERMIT2_PERMIT]: decodePermit2Allowance,
   [URCommand.WRAP_ETH]: input => decodeWrapOrUnwrapExact(input, 'wrap'),
   [URCommand.UNWRAP_WETH]: input => decodeSweepOrUnwrap(input, 'unwrap'),
-  [URCommand.PERMIT2_TRANSFER_FROM_BATCH]: decodePermit2Batch,
+  [URCommand.PERMIT2_TRANSFER_FROM_BATCH]: (input, _depth, options) => decodePermit2Batch(input, options),
   [URCommand.UNWRAP_WETH_EXACT]: input => decodeWrapOrUnwrapExact(input, 'unwrapExact'),
   [URCommand.V4_SWAP]: decodeV4Review,
   [URCommand.RESOLVE]: decodeResolve,
@@ -947,19 +958,21 @@ const decodeReviewAction = (
   opcode: number,
   input: string,
   depth: number,
-  mask?: UniversalRouterCommandTypeMask
-): UniversalRouterReviewAction => reviewDecoders[opcode]?.(input, depth, mask) ?? unrecognized
+  options: UniversalRouterReviewOptions
+): UniversalRouterReviewAction => reviewDecoders[opcode]?.(input, depth, options) ?? unrecognized
 
 /**
  * Reads the commands submitted to Universal Router execute, in order.
  * Amount fields distinguish literal values from router-balance, resolved, and
  * open-delta sentinels. Commands this decoder cannot interpret stay visible.
  * Omit the mask when the target implementation is unknown; bit 6 commands then
- * remain unrecognized, including commands inside a sub-plan.
+ * remain unrecognized, including commands inside a sub-plan. Permit2 batches
+ * with ambiguous recipient or amount sentinels also require verified mapping
+ * semantics, which the extended command mask alone does not establish.
  */
 export const decodeUniversalRouterReview = (
   calldata: string,
-  mask?: UniversalRouterCommandTypeMask
+  maskOrOptions?: UniversalRouterCommandTypeMask | UniversalRouterReviewOptions
 ): UniversalRouterReview | null => {
   if (!calldata?.startsWith('0x') || calldata.length < 10) return null
   if (!executeSelectors.has(calldata.slice(0, 10).toLowerCase())) return null
@@ -974,5 +987,6 @@ export const decodeUniversalRouterReview = (
   })
   if (!execute) return { kind: 'invalid' }
 
-  return { kind: 'decoded', commands: reviewCommands(execute.commands, execute.inputs, 0, mask) }
+  const options = typeof maskOrOptions === 'number' ? { commandTypeMask: maskOrOptions } : (maskOrOptions ?? {})
+  return { kind: 'decoded', commands: reviewCommands(execute.commands, execute.inputs, 0, options) }
 }

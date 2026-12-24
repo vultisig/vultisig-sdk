@@ -759,10 +759,15 @@ describe('decodeUniversalRouterReview', () => {
     })
   })
 
-  it('lists every Permit2 batch pull', () => {
+  it('lists every Permit2 batch pull when recipient and amount semantics are unambiguous', () => {
     const batch = coder.encode(
       ['tuple(address from, address to, uint160 amount, address token)[]'],
-      [[{ from: RECIPIENT, to: UNIVERSAL_ROUTER_MSG_SENDER, amount: 7n, token: USDC }]]
+      [
+        [
+          { from: RECIPIENT, to: DAI, amount: 7n, token: USDC },
+          { from: RECIPIENT, to: WETH, amount: 8n, token: DAI },
+        ],
+      ]
     )
     const calldata = buildExecuteCalldata(commandsFor(URCommand.PERMIT2_TRANSFER_FROM_BATCH), [batch])
     expect(decodeUniversalRouterReview(calldata)).toMatchObject({
@@ -775,13 +780,104 @@ describe('decodeUniversalRouterReview', () => {
               {
                 from: RECIPIENT.toLowerCase(),
                 token: USDC.toLowerCase(),
-                recipient: { kind: 'msgSender' },
+                recipient: addressRecipient(DAI),
                 amount: literal(7n),
+              },
+              {
+                from: RECIPIENT.toLowerCase(),
+                token: DAI.toLowerCase(),
+                recipient: addressRecipient(WETH),
+                amount: literal(8n),
               },
             ],
           },
         },
       ],
+    })
+  })
+
+  it.each([UNIVERSAL_ROUTER_MSG_SENDER, UNIVERSAL_ROUTER_ADDRESS_THIS])(
+    'requires verified batch mapping for recipient %s',
+    recipient => {
+      const batch = coder.encode(
+        ['tuple(address from, address to, uint160 amount, address token)[]'],
+        [[{ from: RECIPIENT, to: recipient, amount: 7n, token: USDC }]]
+      )
+      const calldata = buildExecuteCalldata(commandsFor(URCommand.PERMIT2_TRANSFER_FROM_BATCH), [batch])
+      const expectedLiteral = {
+        commands: [
+          {
+            action: {
+              kind: 'permit2Batch',
+              transfers: [{ recipient: addressRecipient(recipient), amount: literal(7n) }],
+            },
+          },
+        ],
+      }
+      const expectedMapped = {
+        commands: [
+          {
+            action: {
+              kind: 'permit2Batch',
+              transfers: [
+                {
+                  recipient: { kind: recipient === UNIVERSAL_ROUTER_MSG_SENDER ? 'msgSender' : 'router' },
+                  amount: literal(7n),
+                },
+              ],
+            },
+          },
+        ],
+      }
+      const expectedUnknown = { commands: [{ action: { kind: 'unrecognized' } }] }
+      expect(decodeUniversalRouterReview(calldata, LEGACY_COMMAND_TYPE_MASK)).toMatchObject(expectedLiteral)
+      expect(
+        decodeUniversalRouterReview(calldata, { commandTypeMask: COMMAND_TYPE_MASK, permit2BatchMapping: 'literal' })
+      ).toMatchObject(expectedLiteral)
+      expect(
+        decodeUniversalRouterReview(calldata, { commandTypeMask: COMMAND_TYPE_MASK, permit2BatchMapping: 'mapped' })
+      ).toMatchObject(expectedMapped)
+      expect(decodeUniversalRouterReview(calldata, COMMAND_TYPE_MASK)).toMatchObject(expectedUnknown)
+      expect(decodeUniversalRouterReview(calldata)).toMatchObject(expectedUnknown)
+    }
+  )
+
+  it('keeps the resolved-amount word literal on older routers and maps it only with verified batch semantics', () => {
+    const batch = coder.encode(
+      ['tuple(address from, address to, uint160 amount, address token)[]'],
+      [[{ from: RECIPIENT, to: DAI, amount: USE_RESOLVED_AMOUNT_SENTINEL, token: USDC }]]
+    )
+    const calldata = buildExecuteCalldata(commandsFor(URCommand.PERMIT2_TRANSFER_FROM_BATCH), [batch])
+    expect(decodeUniversalRouterReview(calldata, LEGACY_COMMAND_TYPE_MASK)).toMatchObject({
+      commands: [{ action: { kind: 'permit2Batch', transfers: [{ amount: literal(USE_RESOLVED_AMOUNT_SENTINEL) }] } }],
+    })
+    expect(
+      decodeUniversalRouterReview(calldata, { commandTypeMask: COMMAND_TYPE_MASK, permit2BatchMapping: 'literal' })
+    ).toMatchObject({
+      commands: [{ action: { kind: 'permit2Batch', transfers: [{ amount: literal(USE_RESOLVED_AMOUNT_SENTINEL) }] } }],
+    })
+    expect(decodeUniversalRouterReview(calldata, COMMAND_TYPE_MASK)).toMatchObject({
+      commands: [{ action: { kind: 'unrecognized' } }],
+    })
+    expect(decodeUniversalRouterReview(calldata)).toMatchObject({ commands: [{ action: { kind: 'unrecognized' } }] })
+    const subPlan = coder.encode(['bytes', 'bytes[]'], [commandsFor(URCommand.PERMIT2_TRANSFER_FROM_BATCH), [batch]])
+    const nested = buildExecuteCalldata(commandsFor(URCommand.EXECUTE_SUB_PLAN), [subPlan])
+    const mappedOptions = { commandTypeMask: COMMAND_TYPE_MASK, permit2BatchMapping: 'mapped' } as const
+    expect(decodeUniversalRouterReview(calldata, mappedOptions)).toMatchObject({
+      commands: [{ action: { kind: 'permit2Batch', transfers: [{ amount: { kind: 'resolved' } }] } }],
+    })
+    expect(decodeUniversalRouterReview(nested, mappedOptions)).toMatchObject({
+      commands: [
+        {
+          action: {
+            kind: 'subPlan',
+            commands: [{ action: { kind: 'permit2Batch', transfers: [{ amount: { kind: 'resolved' } }] } }],
+          },
+        },
+      ],
+    })
+    expect(decodeUniversalRouterReview(nested)).toMatchObject({
+      commands: [{ action: { kind: 'subPlan', commands: [{ action: { kind: 'unrecognized' } }] } }],
     })
   })
 
