@@ -1,6 +1,6 @@
 import { Buffer } from 'buffer'
 import { Address, Cell } from '@ton/core'
-import { areEqualTonAddresses } from '@vultisig/core-chain/chains/ton/address'
+import { areEqualTonAddresses, assertTonMainnetAddress } from '@vultisig/core-chain/chains/ton/address'
 import { validateTonComment } from '@vultisig/core-chain/chains/ton/comment'
 import {
   attachTonGaslessSignature,
@@ -212,6 +212,7 @@ const getTonGaslessQuoteSubject = (keysignPayload: KeysignPayload): TonGaslessQu
  * — is left to it.
  */
 export const assertTonGaslessQuote = (keysignPayload: KeysignPayload): void => {
+  assertTonMainnetAddress(keysignPayload.toAddress)
   const { gasless, jettonAddress } = getTonGaslessQuoteSubject(keysignPayload)
   const commission = parseDecimal('commission', gasless.commission)
   const relay = Address.parse(gasless.relayAddress)

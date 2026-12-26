@@ -438,6 +438,48 @@ const signHash = (hash: Uint8Array) => {
 const publicKey = () =>
   walletCore.PublicKey.createWithData(Buffer.from(publicKeyHex, 'hex'), walletCore.PublicKeyType.ed25519)
 
+describe('gasless mainnet destination validation', () => {
+  it.each([
+    { bounceable: true, urlSafe: true },
+    { bounceable: false, urlSafe: true },
+    { bounceable: true, urlSafe: false },
+    { bounceable: false, urlSafe: false },
+  ])('rejects a testnet-only receiver on a prebuilt payload (%o)', ({ bounceable, urlSafe }) => {
+    const payload = buildPayload()
+    const [hash] = getTonGaslessPreSigningHashes({ keysignPayload: payload, walletCore })
+    const signatures = { [Buffer.from(hash).toString('hex')]: signHash(hash) }
+    const tampered = {
+      ...payload,
+      toAddress: Address.parse(payload.toAddress).toString({ bounceable, urlSafe, testOnly: true }),
+    }
+
+    expect(() => assertTonGaslessQuote(tampered)).toThrow(/testnet-only/)
+    expect(() => getTonGaslessPreSigningHashes({ keysignPayload: tampered, walletCore })).toThrow(/testnet-only/)
+    expect(() =>
+      compileTonGaslessTx({ keysignPayload: tampered, walletCore, publicKey: publicKey(), signatures })
+    ).toThrow(/testnet-only/)
+  })
+
+  it('preserves the signing hash for each mainnet spelling of the receiver', () => {
+    const payload = buildPayload()
+    const expected = getTonGaslessPreSigningHashes({ keysignPayload: payload, walletCore })
+    const address = Address.parse(payload.toAddress)
+    const destinations = [
+      address.toRawString(),
+      address.toString({ bounceable: true, testOnly: false, urlSafe: true }),
+      address.toString({ bounceable: false, testOnly: false, urlSafe: true }),
+      address.toString({ bounceable: true, testOnly: false, urlSafe: false }),
+      address.toString({ bounceable: false, testOnly: false, urlSafe: false }),
+    ]
+
+    for (const toAddress of destinations) {
+      const equivalent = { ...payload, toAddress }
+      expect(() => assertTonGaslessQuote(equivalent)).not.toThrow()
+      expect(getTonGaslessPreSigningHashes({ keysignPayload: equivalent, walletCore })).toEqual(expected)
+    }
+  })
+})
+
 describe('compileTonGaslessTx', () => {
   it('assembles the relay envelope with the signature at the tail and keys the output on the body hash', () => {
     const payload = buildPayload()
