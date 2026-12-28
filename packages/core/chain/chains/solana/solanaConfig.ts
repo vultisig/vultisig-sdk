@@ -1,6 +1,8 @@
 export const solanaConfig = {
   priorityFeeLimit: Number(100_000), // Compute-unit limit for priority fee
+  maxPriorityFeeLimit: 1_400_000, // Per-tx compute-unit ceiling
   priorityFeePrice: 1_000_000, // Floor price in micro-lamports per CU
+  maxPriorityFeePrice: 100_000_000, // Ceiling price in micro-lamports per CU
 
   // Solana charges 5000 lamports per signature. Vultisig sends are
   // single-signer, so this is the per-tx base fee. If a future path

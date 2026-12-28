@@ -16,11 +16,11 @@ const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const FROM_ATA = '7uQp24mcoUe9MxPCabwq8b13mFrjVXfh2ZvYqsVYKkpd'
 const TO_ATA = '4XqMxvLmUMxR1L6r7XZ5GnWy3Pna7BUuzrcLvm5Twr2T'
 
-const buildSolanaSpecific = (priorityFee = '1000000') =>
+const buildSolanaSpecific = (priorityFee = '1000000', computeLimit = '100000') =>
   create(SolanaSpecificSchema, {
     recentBlockHash: BLOCKHASH,
     priorityFee,
-    computeLimit: '100000',
+    computeLimit,
   })
 
 const buildPayload = ({
@@ -28,13 +28,15 @@ const buildPayload = ({
   fromTokenAssociatedAddress,
   toTokenAssociatedAddress,
   priorityFee,
+  computeLimit,
 }: {
   contractAddress?: string
   fromTokenAssociatedAddress?: string
   toTokenAssociatedAddress?: string
   priorityFee?: string
+  computeLimit?: string
 }) => {
-  const solanaSpecific = buildSolanaSpecific(priorityFee)
+  const solanaSpecific = buildSolanaSpecific(priorityFee, computeLimit)
   if (fromTokenAssociatedAddress) {
     solanaSpecific.fromTokenAssociatedAddress = fromTokenAssociatedAddress
   }
@@ -146,6 +148,17 @@ describe('getSolanaSendSigningInput priority fee plumbing', () => {
         walletCore,
       })
     ).toThrow(/out of uint64 range/)
+  })
+
+  it.each([
+    { label: 'priorityFee at ceiling', opts: { priorityFee: '100000000' }, throws: false },
+    { label: 'priorityFee above ceiling', opts: { priorityFee: '100000001' }, throws: /priority fee price.*exceeds/ },
+    { label: 'computeLimit at ceiling', opts: { computeLimit: '1400000' }, throws: false },
+    { label: 'computeLimit above ceiling', opts: { computeLimit: '1400001' }, throws: /compute unit limit.*exceeds/ },
+  ])('$label', ({ opts, throws }) => {
+    const run = () => getSolanaSendSigningInput({ keysignPayload: buildPayload(opts), walletCore })
+    if (throws) expect(run).toThrow(throws)
+    else expect(run).not.toThrow()
   })
 })
 

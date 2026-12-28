@@ -86,4 +86,9 @@ describe('getDynamicPriorityFeePrice', () => {
     // this test would have caught that.
     expect(_MIN_SAMPLE_SIZE_FOR_TEST).toBe(5)
   })
+
+  it('clamps p75 above maxPriorityFeePrice to the ceiling', async () => {
+    getRecentPrioritizationFeesMock.mockResolvedValue(fees(2e8, 2e8, 2e8, 2e8, 2e8))
+    expect(await getDynamicPriorityFeePrice()).toBe(solanaConfig.maxPriorityFeePrice)
+  })
 })

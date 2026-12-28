@@ -48,7 +48,7 @@ export const getDynamicPriorityFeePrice = async (writableAccounts: PublicKey[] =
 
   const index = Math.min(Math.floor(nonZeroFees.length * PRIORITY_FEE_PERCENTILE), nonZeroFees.length - 1)
 
-  return Math.max(nonZeroFees[index], solanaConfig.priorityFeePrice)
+  return Math.min(Math.max(nonZeroFees[index], solanaConfig.priorityFeePrice), solanaConfig.maxPriorityFeePrice)
 }
 
 // Test-only export: lets unit tests pin the threshold without re-stating

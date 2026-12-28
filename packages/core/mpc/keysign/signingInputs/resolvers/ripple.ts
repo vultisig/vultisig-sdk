@@ -24,6 +24,13 @@ import { SigningInputsResolver } from '../resolver'
 // delivery into a maximum, leaving `delivered_amount` in the executed
 // transaction's metadata as the only record of what actually moved.
 const tfPartialPayment = 0x00020000
+const maxRippleFeeDrops = 2_000_000n
+
+const assertRippleFeeInRange = (feeDrops: bigint) => {
+  if (feeDrops > maxRippleFeeDrops) {
+    throw new Error(`XRP fee ${feeDrops} drops exceeds maximum ${maxRippleFeeDrops} drops`)
+  }
+}
 
 // A well-formed, strictly positive XRPL amount — a drops string or an
 // issued-currency object — normalised so two amounts can be compared. `null`,
@@ -86,6 +93,8 @@ const deliverMinExactlyMatchesReviewedAmount = (deliverMin: ParsedXrplAmount, am
 export const getRippleSigningInputs: SigningInputsResolver<'ripple'> = ({ keysignPayload }) => {
   const rippleSpecific = getBlockchainSpecificValue(keysignPayload.blockchainSpecific, 'rippleSpecific')
   const { gas, sequence, lastLedgerSequence } = rippleSpecific
+  const boundedGas = assertBoundedInt(gas.toString(), 'int64')
+  assertRippleFeeInRange(BigInt(boundedGas))
 
   const coin = assertField(keysignPayload, 'coin')
 
@@ -134,6 +143,13 @@ export const getRippleSigningInputs: SigningInputsResolver<'ripple'> = ({ keysig
     // Ripple transaction to this vault's own funds regardless of the caller.
     if (tx.Account !== account) {
       throw new Error('signRipple rawJson Account does not match the signing account')
+    }
+
+    if (tx.Fee !== undefined) {
+      if (typeof tx.Fee !== 'string') {
+        throw new Error('signRipple rawJson Fee must be a drops string')
+      }
+      assertRippleFeeInRange(parseNonNegativeBigInt(tx.Fee))
     }
 
     // The Account check alone cannot stop a same-account swap: a rawJson
@@ -344,7 +360,7 @@ export const getRippleSigningInputs: SigningInputsResolver<'ripple'> = ({ keysig
     account,
     // sdk#1200: bound before Long.fromString rather than letting an out-of-
     // range magnitude silently two's-complement-wrap the signed int64 fee.
-    fee: Long.fromString(assertBoundedInt(gas.toString(), 'int64')),
+    fee: Long.fromString(boundedGas),
     sequence: Number(sequence),
     lastLedgerSequence: Number(lastLedgerSequence),
     publicKey: getKeysignTwPublicKey(keysignPayload),

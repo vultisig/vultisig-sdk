@@ -1262,3 +1262,44 @@ describe('Ripple raw issued Payment metadata validation', () => {
     expect(input.rawJson).toBe(rawJson)
   })
 })
+
+describe('Ripple fee ceiling', () => {
+  it.each([
+    { gas: 2_000_000n, memo: undefined, throws: false },
+    { gas: 2_000_001n, memo: undefined, throws: /XRP fee .* exceeds maximum/ },
+    { gas: 2_000_001n, memo: 'memo-rawjson', throws: /XRP fee .* exceeds maximum/ },
+  ])('native gas=$gas memo=$memo', ({ gas, memo, throws }) => {
+    const keysignPayload = buildPaymentPayload()
+    keysignPayload.memo = memo
+    keysignPayload.blockchainSpecific = {
+      case: 'rippleSpecific',
+      value: create(RippleSpecificSchema, { sequence: 1n, gas, lastLedgerSequence: 100n }),
+    }
+    const run = () => getRippleSigningInputs({ keysignPayload, walletCore })
+    if (throws) expect(run).toThrow(throws)
+    else expect(run).not.toThrow()
+  })
+
+  it.each([
+    { fee: '2000000', gas: 12n, throws: false },
+    { fee: '2000001', gas: 12n, throws: /XRP fee .* exceeds maximum/ },
+    { fee: undefined, gas: 2_000_001n, throws: /XRP fee .* exceeds maximum/ },
+    { fee: 12, gas: 12n, throws: /Fee must be a drops string/ },
+  ])('signRipple rawJson Fee=$fee gas=$gas', ({ fee, gas, throws }) => {
+    const keysignPayload = buildPaymentPayload()
+    keysignPayload.blockchainSpecific = {
+      case: 'rippleSpecific',
+      value: create(RippleSpecificSchema, { sequence: 1n, gas, lastLedgerSequence: 100n }),
+    }
+    const rawJson = JSON.stringify({
+      TransactionType: 'OfferCancel',
+      Account: ACCOUNT,
+      OfferSequence: 1,
+      ...(fee === undefined ? {} : { Fee: fee }),
+    })
+    keysignPayload.signData = { case: 'signRipple', value: { $typeName: 'vultisig.keysign.v1.SignRipple', rawJson } }
+    const run = () => getRippleSigningInputs({ keysignPayload, walletCore })
+    if (throws) expect(run).toThrow(throws)
+    else expect(run).not.toThrow()
+  })
+})
