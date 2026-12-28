@@ -8,8 +8,9 @@ import { getEnergyPrice } from './energyPrice'
 
 type TriggerContractResponse = {
   result?: { result?: boolean; code?: string; message?: string }
+  // Total energy, including the part from the dynamic energy model that the node
+  // also reports on its own as energy_penalty.
   energy_used?: number
-  energy_penalty?: number
 }
 
 type GetTrc20TransferFeeInput = {
@@ -74,9 +75,7 @@ export const getTrc20TransferFee = async ({ coin, receiver, amount }: GetTrc20Tr
     throw new Error(`[tron] triggerconstantcontract did not return a successful estimate: ${reason}`)
   }
 
-  const energyUsed = responseData.energy_used ?? 0
-  const energyPenalty = responseData.energy_penalty ?? 0
-  const totalEnergy = BigInt(energyUsed) + BigInt(energyPenalty)
+  const totalEnergy = BigInt(responseData.energy_used ?? 0)
 
   // A successful TRC-20 simulation must consume energy. Fail closed rather than
   // letting a non-positive estimate become a zero/negative protobuf feeLimit.

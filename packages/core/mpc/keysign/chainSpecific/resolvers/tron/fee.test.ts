@@ -116,14 +116,15 @@ describe('getTrc20TransferFee', () => {
     expect(calledUrl).not.toMatch(/walletsolidity/)
   })
 
-  it('returns (energy_used + energy_penalty) * energyPrice with the feeLimit margin applied', async () => {
-    mockQueryUrl.mockResolvedValue(successResult({ energy_used: 30000, energy_penalty: 5000 }))
+  it('returns energy_used * energyPrice with the feeLimit margin applied, without adding energy_penalty again', async () => {
+    // Live USDT simulation: energy_used already contains the energy_penalty part.
+    mockQueryUrl.mockResolvedValue(successResult({ energy_used: 64_285, energy_penalty: 49_635 }))
     mockGetTronAccountResources.mockResolvedValue(makeResources(0))
 
     const fee = await getTrc20TransferFee(baseInput)
 
-    // (30000 + 5000) * 280 = 9_800_000 exact estimate, +50% margin, under the 100 TRX cap
-    const exact = 9_800_000n
+    // 64_285 * 280 = 17_999_800 exact estimate, +50% margin, under the 100 TRX cap
+    const exact = 17_999_800n
     expect(fee).toBe(withMargin(exact))
     expect(fee).toBeGreaterThan(exact)
     expect(fee).toBeLessThanOrEqual(FEE_LIMIT_CAP_SUN)
@@ -268,10 +269,10 @@ describe('getTrc20TransferFee', () => {
       expect(feeAmount).toBe(TOTAL_ENERGY * ENERGY_PRICE)
     })
 
-    it('accounts for energy_penalty in both the ceiling and expected burn', async () => {
+    it('does not add energy_penalty to the ceiling or the expected burn', async () => {
       mockQueryUrl.mockResolvedValue(
         successResult({
-          energy_used: 65_000,
+          energy_used: 75_000,
           energy_penalty: 10_000,
         })
       )
