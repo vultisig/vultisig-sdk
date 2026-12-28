@@ -1,5 +1,12 @@
 # @vultisig/examples-shared
 
+## 0.1.179
+
+### Patch Changes
+
+- Updated dependencies [[`b16ee4a`](https://github.com/vultisig/vultisig-sdk/commit/b16ee4ad1843ecfc7cae98c61cd10379c27048ef), [`f661261`](https://github.com/vultisig/vultisig-sdk/commit/f661261243fee2eee5b764bf7298222e09ef2006)]:
+  - @vultisig/sdk@13.1.0
+
 ## 0.1.178
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @vultisig/core-mpc
 
+## 7.0.1
+
+### Patch Changes
+
+- [#2719](https://github.com/vultisig/vultisig-sdk/pull/2719) [`f661261`](https://github.com/vultisig/vultisig-sdk/commit/f661261243fee2eee5b764bf7298222e09ef2006) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Price native QBTC sends using the node's minimum gas price and the signed gas limit, raising a fee below the chain default and falling back to the previous fee when the network price is unavailable.
+
+- Updated dependencies [[`b16ee4a`](https://github.com/vultisig/vultisig-sdk/commit/b16ee4ad1843ecfc7cae98c61cd10379c27048ef), [`f661261`](https://github.com/vultisig/vultisig-sdk/commit/f661261243fee2eee5b764bf7298222e09ef2006)]:
+  - @vultisig/core-chain@8.1.0
+
 ## 7.0.0
 
 ### Major Changes

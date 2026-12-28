@@ -1,5 +1,15 @@
 # @vultisig/sdk
 
+## 13.1.0
+
+### Minor Changes
+
+- [#2736](https://github.com/vultisig/vultisig-sdk/pull/2736) [`b16ee4a`](https://github.com/vultisig/vultisig-sdk/commit/b16ee4ad1843ecfc7cae98c61cd10379c27048ef) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - QBTC now uses its own hosts: REST at `https://rest.qbtc.net` (`qbtcRestUrl`) and claim proofs at `https://proof-service.qbtc.net` (`defaultProofServiceUrl`, previously a host that no longer resolves). `qbtcTendermintRpcUrl` is no longer deprecated and points at the CometBFT RPC, `https://rpc.qbtc.net`; it used to be an alias of `qbtcRestUrl`, so use `qbtcRestUrl` for REST calls.
+
+### Patch Changes
+
+- [#2719](https://github.com/vultisig/vultisig-sdk/pull/2719) [`f661261`](https://github.com/vultisig/vultisig-sdk/commit/f661261243fee2eee5b764bf7298222e09ef2006) Thanks [@Ehsan-saradar](https://github.com/Ehsan-saradar)! - Price native QBTC sends using the node's minimum gas price and the signed gas limit, raising a fee below the chain default and falling back to the previous fee when the network price is unavailable.
+
 ## 13.0.0
 
 ### Major Changes
