@@ -631,6 +631,11 @@
       "import": "./dist/keysign/suiCoinSelection.js",
       "default": "./dist/keysign/suiCoinSelection.js"
     },
+    "./keysign/suiReview": {
+      "types": "./dist/keysign/suiReview.d.ts",
+      "import": "./dist/keysign/suiReview.js",
+      "default": "./dist/keysign/suiReview.js"
+    },
     "./keysign/swap/assertKeysignSwapSellsSigningCoin": {
       "types": "./dist/keysign/swap/assertKeysignSwapSellsSigningCoin.d.ts",
       "import": "./dist/keysign/swap/assertKeysignSwapSellsSigningCoin.js",

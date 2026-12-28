@@ -11,11 +11,13 @@ import {
   selectSuiInputCoins,
   suiNativeCoinType,
 } from '../../suiCoinSelection'
+import { assertSuiKeysignReview } from '../../suiReview'
 import { getKeysignCoin } from '../../utils/getKeysignCoin'
 import { SigningInputsResolver } from '../resolver'
 
 export const getSuiSigningInputs: SigningInputsResolver<'sui'> = ({ keysignPayload }) => {
   const coin = getKeysignCoin(keysignPayload)
+  assertSuiKeysignReview(keysignPayload)
 
   // dApp-supplied PTBs (Sui Wallet Standard) arrive already BCS-serialized in
   // `signData.signSui`. WalletCore signs them verbatim via `signDirectMessage`
