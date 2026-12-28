@@ -9,8 +9,8 @@ import { Chain, EvmChain, IbcEnabledCosmosChain } from '@vultisig/core-chain/Cha
  * v1 scope is intentionally limited to EVM and the IBC-enabled Cosmos chains,
  * the two groups whose networking resolves through a single per-chain RPC URL.
  * UTXO chains (proxy-only, no coherent node insertion point), the vault-based
- * Cosmos chains (THORChain / MayaChain) and QBTC (a Vultisig proxy with no
- * real-node equivalent) are excluded, mirroring the iOS / Android rationale.
+ * Cosmos chains (THORChain / MayaChain) and QBTC (served only from its own
+ * `qbtc.net` hosts) are excluded, mirroring the iOS / Android rationale.
  */
 export const customRpcSupportedEvmChains: EvmChain[] = Object.values(EvmChain)
 

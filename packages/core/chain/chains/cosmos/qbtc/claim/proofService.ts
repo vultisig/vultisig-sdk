@@ -1,7 +1,7 @@
 import { getClaimMessageText } from './computeClaimHashes'
 
 /** Base URL for the QBTC proof service. */
-export const defaultProofServiceUrl = 'https://proof.qbtc.network'
+export const defaultProofServiceUrl = 'https://proof-service.qbtc.net'
 
 const proofGenerationTimeoutMs = 300_000
 
